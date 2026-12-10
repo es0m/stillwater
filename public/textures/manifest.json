@@ -1,0 +1,85 @@
+{
+  "source": "Generated with the Image Intelligence MCP create_assets tool; cropped, illumination-balanced and edge-blended locally.",
+  "size": 512,
+  "albedoColorSpace": "sRGB",
+  "detailChannels": {
+    "r": "approximate relief",
+    "g": "roughness",
+    "b": "metalness"
+  },
+  "materials": [
+    {
+      "id": "silt",
+      "file": "lakebed-silt.png",
+      "crop": [
+        0.04,
+        0.76,
+        0.2,
+        0.2
+      ],
+      "roughness": 0.94,
+      "relief": 0.2
+    },
+    {
+      "id": "limestone",
+      "file": "limestone-surface.png",
+      "crop": [
+        0.02,
+        0.02,
+        0.96,
+        0.96
+      ],
+      "roughness": 0.89,
+      "relief": 0.55
+    },
+    {
+      "id": "marble",
+      "file": "marble-surface.png",
+      "crop": [
+        0.035,
+        0.035,
+        0.4,
+        0.4
+      ],
+      "roughness": 0.72,
+      "relief": 0.13
+    },
+    {
+      "id": "bronze",
+      "file": "bronze-surface.png",
+      "crop": [
+        0.06,
+        0.06,
+        0.88,
+        0.39
+      ],
+      "roughness": 0.58,
+      "relief": 0.32
+    },
+    {
+      "id": "timber",
+      "file": "weathered-timber.png",
+      "crop": [
+        0.23,
+        0.035,
+        0.23,
+        0.39
+      ],
+      "rotate": true,
+      "roughness": 0.84,
+      "relief": 0.44
+    },
+    {
+      "id": "alloy",
+      "file": "painted-alloy-surface.png",
+      "crop": [
+        0.03,
+        0.03,
+        0.94,
+        0.94
+      ],
+      "roughness": 0.64,
+      "relief": 0.19
+    }
+  ]
+}

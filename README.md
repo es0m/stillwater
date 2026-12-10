@@ -1,0 +1,233 @@
+# Stillwater
+
+An original, playable browser-first lake-diving prototype. Inspired by the
+exploration loop of Scuba Diving at Quill Lake and the procedural techniques of
+[Abyssal Garden](https://github.com/Noniv/abyssal-garden).
+
+## Run
+
+Requires Node.js 20.19+ or 22.12+ and a browser with WebGL 1 or 2.
+WebGL 2 is optional. The renderer automatically falls back to WebGL 1;
+`?webgl=1` explicitly selects it. WebGL 1 uses an RGBA-packed depth pass and
+standard color targets rather than requiring depth-texture or HDR extensions.
+
+```powershell
+npm install
+npm run dev
+```
+
+Open the localhost URL printed by Vite. Production: `npm run build`, then
+`npm run preview`. `dist` is a static website; deploy it at the web server root.
+Do not open `index.html` directly from disk. Models ship locally; optional Google
+Fonts are the only external runtime request. No API keys are needed.
+
+## Play
+
+Click **Begin expedition**, walk off the dock, and follow the buoy line.
+Recover named watches, compasses, amphorae, helmets, crowns, pendants, tablets,
+shells, fossils and instruments. Get within 4.5 meters and press **E**.
+Artifacts are grounded objects with distinct procedural models, not floating diamonds.
+Spend credits in **Equipment** to open deeper regions:
+
+1. Current fins (3 credits): Kelp Wilds.
+2. Reef survey suit (4): raises the starter suit's 18 m limit to 35 m.
+3. Rebreather (5): sunlit Cathedral cave and twice the air.
+4. Reinforced deep suit (8): 55 m, including the sanctuary floor.
+5. Cave lamp (7): Lightless Hollow, an enclosed cave with glowing life.
+6. Abyssal exosuit (9): 95 m, including the Sunken Archive. Recover an archive relic to complete the
+   original archive expedition; keep exploring the expanded valley.
+
+The best owned suit is equipped automatically. Actual descent is limited by its
+rating; ascending and moving laterally remain possible. Hazard protection is
+separate. Existing pressure-suit saves retain their deepest access.
+
+The larger lake now has **13 regions, 132 relics, 80 mechanism fragments and 11 chests**.
+Prehistoric standing stones and a Greek sanctuary hold objects for an
+inventory-driven expedition. Visit **Azure Eye** on the western shore: a
+limestone pool with entry steps, a 28-meter open shaft and an eastward
+swim-through arch at 11 meters. The map has a dedicated landmark preview.
+It is an original, enlarged adaptation of the
+[Blue Hole at Dwejra, Gozo](https://www.padi.com/dive-site/malta/blue-hole-and-remains-of-azure-window/),
+not a scale reconstruction.
+
+**The Wayfarer**, a sunken twin-engine survey aircraft, lies east of the buoy
+line. Its ribbed, open fuselage has a deck, cockpit seats, engines, propellers
+and a navigation-console puzzle. Collect its ten course-computer fragments,
+then use the restored computer on the console to unlock the pilot chart case.
+The lake map includes a wreck marker and preview.
+
+The station's dock connection, stairs and porch share their rendered support
+heights with walking/collision. Each standing-stone pair supports a level lintel,
+with individually terrain-embedded feet. Sanctuary finds occupy separate,
+grounded slots on the stepped temple platform.
+
+**Ember Rift, Frostmere Basin and the Silent Works** are hot, freezing and
+radioactive environments. They drain health without the matching heat suit,
+cold liner or radiation shielding. These are separate permanent upgrades,
+not mutually exclusive outfits. Depleted health triggers a rescue; safe surface
+water restores health. The environment warning shows whether you are protected.
+
+Two seeded branching stone mazes and large cave chambers connect through
+metaball-based tunnels. Their walls, roofs and passages share the terrain's
+actual collision field. The giant sturgeon near the northern Kelp Wilds is a
+non-hostile encounter, not a rescaled low-poly fish.
+
+WASD / arrows move, mouse looks, Space / Q ascends, C / Control descends,
+Shift boosts, F toggles the purchased lamp, R returns to camp. B opens equipment,
+M the map, J the journal, **I your objects**, **N missions and story**,
+P the environment settings, Escape releases the mouse.
+Header navigation remains clickable while paused. Drag-to-look works when
+pointer lock is unavailable. Coarse-pointer devices get on-screen swim buttons.
+
+Air refills at the surface. Running out triggers a rescue without losing
+discoveries. Gear, research credits, relics, visits and completion save locally
+in the browser, not to an account. Reset in environment settings (two clicks).
+The environment panel controls time, day/night cycling, silt visibility and
+render resolution. A full day takes twelve real minutes.
+
+### Objects, missions and narrative
+
+Press **E** near an instrument fragment, chest, relic or mechanism. Chests award credits and
+sometimes objects. Inventory interactions use **Use X on Y**, inspired by
+SCUMM-style adventures: you must carry the right object and be within six
+meters of the target with an unobstructed path. Wrong combinations consume
+nothing; tools remain available after use.
+
+Eighty bronze gears, dial fragments, calendar rings, hands, axles, bridges,
+backplates and cranks form **eight ten-part sets**, inspired by ancient geared
+astronomical mechanisms such as the Antikythera mechanism. Collect all ten
+matching pieces and the instrument **assembles automatically**, awarding its
+credits once and becoming an inventory object. Individual fragments are not
+currency. **Objects (I)** shows each set's progress and missing parts; restored
+3D instruments appear on the station porch bench. There is no manual jigsaw or
+assembly bench requirement. Old coin collections migrate to fragment progress.
+
+The lost equipment chest east of the dock starts the chain:
+
+- Rusted crank on the old sluice mechanism opens a real gate into the labyrinth.
+- Bronze sun-disc from the standing stones on the temple socket opens the
+  reliquary and the temple's Underlake entrance.
+- Survey lens from the reliquary on the broken works beacon restores its signal.
+- Frost crystal from the freezing cache on the thermal regulator unlocks the
+  vent cache. The surrounding water remains hot.
+
+Fifteen missions award **mission points**, separately from equipment credits.
+Points automatically reveal six chapters of Dr. Mara Vale's missing-expedition
+story at 0, 5, 12, 21, 30 and 40 points. The mission panel supplies the next clues.
+Rewards cannot be farmed by reopening chests or reusing mechanisms. Objects,
+fragments, restored mechanisms, chests, puzzle gates and mission progress save alongside existing
+expedition data; previous browser saves remain compatible.
+
+**Take a look around** or any landing-page region card opens an orbitable terrain
+preview. Previewing locked regions is intentional: it never changes the diver's
+location, credits, oxygen, discoveries or equipment.
+
+## World implementation
+
+- A single seeded signed density field defines the basin, shore, mountains, cave
+  masses, tunnel entrances, limestone shaft, maze walls and skylight. Surface
+  nets are extracted at startup and partitioned into 96-meter chunks for
+  independent frustum and underwater fog-distance culling. Swimming queries the same field with substepped wall-sliding
+  collision, avoiding separate, disconnected cave rooms.
+- Two-meter terrain sampling with density-gradient normals; smoother cave/bed
+  transitions and triplanar silt/limestone blending by surface slope, retaining
+  above-water grass colors. Generated image surfaces are layered with seeded
+  variation and derivative micro-relief, without stretched cliff-wall UVs.
+- Independent seeded detail systems: around 75,000 folded, ribbed kelp leaves
+  on curved stalks, needle-covered tree boughs, ground-cover blades, eroded
+  boulders, gravel and pebbles. Spatial instancing and distance culling keep
+  this layered detail out of individual scene-object draw calls.
+- Surface-attached branching growth, sea fans, ribbed hollow barrel/tube sponges,
+  stalactites/stalagmites and stemmed bioluminescent caps. Placement preserves
+  cave entrances, region viewpoints, relic clearance and landmark silhouettes.
+- Beveled, grained dock boards with fasteners, ropes and dive equipment; a
+  lake-facing sided cabin with shingles, windows, foundation pilings and stairs;
+  a curved, breached hull with ribs, planks, rigging and barnacles; fluted ruin
+  columns, turned capitals, masonry, an arch and broken stonework.
+- Time-of-day lighting, exponential depth attenuation, cave-specific daylight
+  reduction, region fog and user-adjustable turbidity. The cathedral roof is
+  actually carved open; the dark cave roof is solid.
+- Depth-aware surface water absorbs the complete submerged scene, including
+  emissive treasures and additive effects. Roughly the first few meters remain
+  translucent; five meters of underwater viewing path becomes opaque. Silt
+  increases absorption. Submerged cameras retain their separate region fog.
+- Sculpted sturgeon with rows of scutes, barbels, fins and an animated
+  asymmetric tail; detailed chests, mechanical fragments, standing stones, fluted Greek
+  columns, vent chimneys, ice crystals and contaminated industrial equipment.
+  Landmark assemblies, treasures and the sturgeon use distance LOD. Area
+  culling, terrain chunks and the existing spatial vegetation batches limit
+  the expanded world's rendering cost.
+- Six locally bundled Image Intelligence material sets: limestone, marble,
+  timber, oxidized bronze, weathered painted alloy and silt. Repeating albedo
+  and packed relief/roughness/metalness maps give different surfaces distinct
+  responses; missing images retain procedural fallback materials. Images use
+  power-of-two dimensions and ordinary WebGL 1 texture sampling.
+- Procedurally eroded masonry preserves flat bearing planes. The aircraft has
+  tapered, cambered airfoils, twisted propeller blades, radial engine cylinders
+  and cooling fins, panel seams, rivets and cockpit instruments. Bronze gears
+  have shaped teeth, actual spoke windows and axle bores; spiral shells have
+  hollow walls and growth ribs. Planked chests have curved, hinged lids.
+- Three locally bundled, open-licensed glTF models provide animated camp
+  personnel, fish / a larger cave resident, and lanterns. The researcher also
+  wears original procedural tanks, harness, valves, hose and a pressure gauge
+  attached to the animated torso. See
+  [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+**High** is the full-detail world. **Low / battery saver** reduces vegetation and
+small-growth instances to one third, shortens detail draw distance and uses a
+1x pixel ratio without regenerating the world or changing collisions/progress.
+Touch devices and WebGL 1 contexts start on Low. Change quality in the
+environment panel (P).
+
+### Regenerating material files
+
+The ready-to-use textures are already bundled. To reprocess Image Intelligence
+outputs, run the following with the original and refined output folders:
+
+```powershell
+node scripts\prepare-materials.mjs --source 'C:\path\to\original-materials' --refined 'C:\path\to\refined-materials'
+```
+
+`public\textures\manifest.json` identifies the expected generated filenames,
+crop regions and packed channels. The processing script uses the existing
+Playwright dependency and installed Chrome/Edge (or `CHROME_PATH`), with no
+additional image-processing packages. See the asset notices for provenance.
+
+## Validate
+
+```powershell
+npm test
+npm run build
+npm run test:browser
+```
+
+The browser test starts its own temporary Vite server and uses installed Chrome
+or Edge on Windows (or `CHROME_PATH`), falling back to Playwright Chromium.
+Install that fallback only if needed with `npx playwright install chromium`.
+Windows tests use the native D3D11 GPU; `SOFTWARE_WEBGL=1` opts into SwiftShader,
+which is much slower with the full-detail world. Screenshots, including close-up
+kelp, caves, wreck, ruins and camp views, go in the ignored `test-results` folder.
+Browser tests
+verify water and generated-material pixels in both WebGL versions, exercise a
+failed-image fallback, and run the entire desktop expedition
+on a forced WebGL 1 context, plus default-renderer mobile controls. Coverage
+includes model loads, movement, collection, survival/protection, inventory
+puzzles and physical gates, missions, narrative, environment/quality controls,
+map, journal and saved progress. Asset tests check
+cave surface attachment, route clearance, flat eroded-stone contacts, volumetric
+airfoils, open gear windows, hollow shells, recessed sponge throats, terrain open
+edges and density-aligned normals. World tests traverse both actual maze
+solutions, the metaball network and the Azure Eye arch.
+
+## Scope / Roblox later
+
+This deliverable is the requested **browser prototype first**, not a published
+Roblox place. It is single-player, has no combat or multiplayer backend, and uses
+stylized lighting rather than physically simulated volumetric scattering.
+All regions and collectibles are persistent within one scene. Equipment gating
+is a prototype movement rule, not a production anti-cheat system.
+
+`src/world-data.js` isolates layout, seed, density, cave definitions, regions,
+gear rules and collectible generation from the Three.js renderer. These are the
+starting point for a future Luau / Roblox Terrain port; Three.js shaders and
+glTF character rigs require platform-specific replacements or import work.

@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><link rel="icon" href="/favicon.svg"><title>Water optics regression</title></head>
+<body style="margin:0;background:#111"><script type="module">
+import * as THREE from 'three';
+import { createWater } from '../src/water.js';
+const canvas=document.createElement('canvas'),options={canvas,antialias:false,preserveDrawingBuffer:true};
+if(new URLSearchParams(location.search).get('webgl')==='1')options.context=canvas.getContext('webgl',options);
+const renderer=new THREE.WebGLRenderer(options);
+renderer.setSize(256,256);renderer.toneMapping=THREE.ACESFilmicToneMapping;
+document.body.append(renderer.domElement);
+const scene=new THREE.Scene();scene.background=new THREE.Color('#303030');
+const camera=new THREE.PerspectiveCamera(55,1,.1,1000);
+const surface=new THREE.DataTexture(new Uint8Array([128,128,128,255]),1,1);
+surface.needsUpdate=true;surface.wrapS=surface.wrapT=THREE.RepeatWrapping;
+const water=createWater(renderer,camera,{value:0},surface);
+const marker=new THREE.Mesh(new THREE.PlaneGeometry(10,10),new THREE.MeshBasicMaterial({side:THREE.DoubleSide}));
+marker.rotation.x=-Math.PI/2;scene.add(marker);
+function sample(depth,color,underwater=false,murk=0){
+  marker.position.y=-depth;marker.material.color.setRGB(...color);
+  camera.position.set(0,underwater?-2:8,underwater?6:0);
+  camera.up.set(0,0,-1);camera.lookAt(0,-depth,0);camera.updateMatrixWorld();
+  water.uniforms.uMurk.value=murk;water.render(scene);
+  const gl=renderer.getContext(),pixel=new Uint8Array(4);
+  gl.readPixels(Math.floor(gl.drawingBufferWidth/2),Math.floor(gl.drawingBufferHeight/2),1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);
+  return [...pixel.slice(0,3)];
+}
+window.waterFixture={
+  run(){
+    const difference=(a,b)=>Math.max(...a.map((v,i)=>Math.abs(v-b[i])));
+    const contrast=(depth,underwater=false,murk=0)=>difference(sample(depth,[1,1,1],underwater,murk),sample(depth,[0,0,0],underwater,murk));
+    const result={shallow:contrast(.75),middle:contrast(2),deep:contrast(8),underwater:contrast(8,true),muddy:contrast(.75,false,1),foreground:contrast(-1)};
+    result.deepGlow=difference(sample(8,[30,0,30]),sample(8,[0,0,0]));
+    renderer.setPixelRatio(1.5);renderer.setSize(320,180);camera.aspect=320/180;camera.updateProjectionMatrix();
+    result.resizedDeep=contrast(8);result.resizedShallow=contrast(.75);
+    result.gpu=renderer.getContext().getParameter(renderer.getContext().RENDERER);result.webgl=renderer.capabilities.isWebGL2?2:1;
+    return result;
+  }
+};
+</script></body></html>

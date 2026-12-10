@@ -1,0 +1,342 @@
+import { relicIdentity } from './relic-data.js';
+export const SEED = 73129;
+export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+export const lerp = (a, b, t) => a + (b - a) * t;
+export const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+export function random(seed = SEED) {
+  return () => {
+    seed |= 0; seed = seed + 0x6d2b79f5 | 0;
+    let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+function hash(x, z) {
+  let n = Math.imul(x, 374761393) + Math.imul(z, 668265263) + SEED | 0;
+  n = Math.imul(n ^ n >>> 13, 1274126177);
+  return ((n ^ n >>> 16) >>> 0) / 4294967295;
+}
+export function noise(x, z) {
+  const ix = Math.floor(x), iz = Math.floor(z);
+  const u = smooth(0, 1, x - ix), v = smooth(0, 1, z - iz);
+  return lerp(lerp(hash(ix, iz), hash(ix + 1, iz), u), lerp(hash(ix, iz + 1), hash(ix + 1, iz + 1), u), v);
+}
+export const WORLD_LIMIT = 372;
+export const AZURE_EYE = {
+  id: 'azure-eye', name: 'Azure Eye', center: [-235, 0, 80], radius: 36,
+  arch: [[-235, -11, 80], [-194, -10, 80]],
+};
+export function eyeProfile(x, z) {
+  const dx = x - AZURE_EYE.center[0], dz = z - AZURE_EYE.center[2];
+  const radius = Math.hypot(dx, dz * 1.08);
+  const angle = Math.atan2(dz, dx);
+  let top = 3.8 + noise(x * .19, z * .19) * 1.1 - Math.pow(Math.max(0, radius - 21), 1.35) * .8;
+  if (Math.abs(dx) < 3.6 && dz > 9) top = Math.min(top, -3 + (dz - 10) * .48);
+  return { radius, shaft: 11.7 + Math.sin(angle * 5) * .55 + Math.cos(angle * 9) * .3,
+    top, bottom: -28 + noise(x * .15, z * .15) * 1.1 };
+}
+export function nearEye(x, z, margin = 0) {
+  return Math.hypot(x - AZURE_EYE.center[0], (z - AZURE_EYE.center[2]) * 1.08) < AZURE_EYE.radius + margin;
+}
+export function floorHeight(x, z) {
+  const r = Math.hypot(x / 305, z / (z > 0 ? 166 : 305));
+  const edge = smooth(0.80, 1.15, r);
+  const north = smooth(100, -130, z);
+  const basin = -13 - north * 46 + (noise(x * .033, z * .033) - .5) * 9;
+  const shore = 7 + noise(x * .022, z * .022) * 20;
+  let height = lerp(basin, shore, edge) + smooth(1.13, 1.5, r) * (12 + noise(x * .025 + 40, z * .025) * 43);
+  for (const [cx, cz, depth, width] of [[190,-145,-66,46],[205,45,-43,43]]) {
+    const distance = Math.hypot(x - cx, z - cz) / width;
+    if (distance < 1) height = Math.min(height, lerp(depth, height, smooth(0, 1, distance)));
+  }
+  if (nearEye(x, z)) {
+    const p = eyeProfile(x, z);
+    height = p.radius < p.shaft ? Math.min(height, p.bottom) : Math.max(height, p.top);
+  }
+  return height;
+}
+export const CAVES = [
+  { id: 'cathedral', name: 'The Cathedral', center: [-94, -22, -9], radius: [24, 16, 29], entrance: [-68, -25, 4], exit: [-94, -22, -9], tunnel: 8, skylight: true },
+  { id: 'hollow', name: 'The Lightless Hollow', center: [92, -42, -66], radius: [25, 17, 26], entrance: [64, -40, -48], exit: [92, -42, -66], tunnel: 8, skylight: false },
+  { id: 'maze', name: 'The Drowned Labyrinth', center: [-154, -45, -208], radius: [57, 29, 48], entrance: [-218, -45, -233.5], exit: [-188, -45, -233.5], tunnel: 7, skylight: false },
+  { id: 'caverns', name: 'The Underlake', center: [100, -55, -235], radius: [57, 28, 44], entrance: [70, -48, -185], exit: [80, -55, -225], tunnel: 10, skylight: false },
+  { id: 'vault', name: 'The Spiral Vault', center: [220, -52, -230], radius: [38, 23, 35], entrance: [179, -52, -247], exit: [203, -52, -247], tunnel: 7, skylight: false },
+];
+export const TUNNEL_NODES = [
+  [-113,-45,-182.5,12],[-95,-45,-196,12],[-77,-47,-212,12],[-57,-49,-226,12],
+  [-36,-51,-225,12],[-16,-53,-216,12],[4,-54,-224,12],[24,-56,-237,12],
+  [45,-55,-231,12],[65,-55,-225,12],[83,-55,-225,12],
+  [145,-55,-235,12],[165,-55,-244,12],[185,-52,-250,12],
+];
+export function tunnelPotential(x,y,z) {
+  if(x<=-137||x>=214||z<=-279||z>=-154||y<=-84||y>=-16)return 0;
+  let field=0;
+  for(const [cx,cy,cz,r]of TUNNEL_NODES){
+    const distance2=(x-cx)**2+(y-cy)**2+(z-cz)**2;
+    field+=(r*r/Math.max(.1,distance2))**2;
+  }
+  return Math.pow(field,.25);
+}
+export function makeMaze(width = 9, height = 7, seed = 1884, center = [-154,-45,-208]) {
+  const cell = 8.5, rng = random(seed);
+  const passages = Array.from({ length: width * height }, () => new Set());
+  const stack = [0], seen = new Set(stack);
+  while (stack.length) {
+    const i = stack.at(-1), x = i % width, z = Math.floor(i / width);
+    const choices = [[x-1,z],[x+1,z],[x,z-1],[x,z+1]]
+      .filter(([a,b]) => a >= 0 && a < width && b >= 0 && b < height && !seen.has(a + b * width));
+    if (!choices.length) { stack.pop(); continue; }
+    const [a,b] = choices[Math.floor(rng() * choices.length)], next = a + b * width;
+    passages[i].add(next); passages[next].add(i); seen.add(next); stack.push(next);
+  }
+  const origin = [center[0] - width * cell / 2, center[2] - height * cell / 2];
+  const walls = [];
+  for (let z = 0; z < height; z++) for (let x = 0; x < width; x++) {
+    const i = x + z * width, cx = origin[0] + (x + .5) * cell, cz = origin[1] + (z + .5) * cell;
+    if (z === 0) walls.push([cx, cz - cell / 2, cell + 2.8, 2.8]);
+    if (x === 0 && z !== 0) walls.push([cx - cell / 2, cz, 2.8, cell + 2.8]);
+    if (x === width - 1 ? z !== height - 1 : !passages[i].has(i + 1)) walls.push([cx + cell / 2, cz, 2.8, cell + 2.8]);
+    if (z === height - 1 || !passages[i].has(i + width)) walls.push([cx, cz + cell / 2, cell + 2.8, 2.8]);
+  }
+  const point = i => [origin[0] + (i % width + .5) * cell, center[1], origin[1] + (Math.floor(i / width) + .5) * cell];
+  return { width, height, cell, origin, center, passages, walls, point };
+}
+export const MAZE = makeMaze();
+export const MAZES = [MAZE, makeMaze(5,5,9301,[220,-52,-230])];
+export const PUZZLE_GATES = [
+  { id: 'sluice', unlock: 'sluice-open', position: [-205, -45, -233.5], size: [2, 20, 14] },
+  { id: 'temple-door', unlock: 'temple-open', position: [70, -48, -185], size: [18, 30, 2] },
+];
+function ellipsoid(x, y, z, center, radii) {
+  return (1 - Math.hypot((x - center[0]) / radii[0], (y - center[1]) / radii[1], (z - center[2]) / radii[2])) * Math.min(...radii);
+}
+function capsule(x, y, z, a, b, r) {
+  const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
+  const t = clamp(((x - a[0]) * dx + (y - a[1]) * dy + (z - a[2]) * dz) / (dx * dx + dy * dy + dz * dz), 0, 1);
+  return r - Math.hypot(x - a[0] - t * dx, y - a[1] - t * dy, z - a[2] - t * dz);
+}
+// Positive is solid. This same field drives both mesh extraction and swimming collision.
+export function density(x, y, z, floor = floorHeight(x, z)) {
+  let d = floor - y, cavity = -Infinity;
+  for (const c of CAVES) {
+    if (Math.abs(x - c.center[0]) > c.radius[0] + 30 || Math.abs(z - c.center[2]) > c.radius[2] + 30) continue;
+    // Blend the rock mass into the lakebed instead of leaving a sharp CSG crease.
+    const body = ellipsoid(x, y, z, [c.center[0], c.center[1] + 8, c.center[2]], [c.radius[0] + 10, c.radius[1] + 12, c.radius[2] + 10]);
+    const blend = Math.max(3.2 - Math.abs(d - body), 0) / 3.2;
+    d = Math.max(d, body) + blend * blend * .8;
+    let carve = Math.max(ellipsoid(x, y, z, c.center, c.radius), capsule(x, y, z, c.entrance, c.exit, c.tunnel));
+    if (c.skylight) carve = Math.max(carve, capsule(x, y, z, c.center, [c.center[0] - 4, 25, c.center[2] - 3], 6));
+    cavity = Math.max(cavity, carve);
+    d = Math.min(d, -carve);
+  }
+  if (nearEye(x, z)) {
+    const p = eyeProfile(x, z);
+    d = Math.max(d, p.top - y);
+    d = Math.min(d, Math.max(p.radius - p.shaft, p.bottom - y));
+    d = Math.min(d, -capsule(x, y, AZURE_EYE.center[2] + (z - AZURE_EYE.center[2]) * .78, ...AZURE_EYE.arch, 4.8));
+  } else if (x > AZURE_EYE.center[0] && x < AZURE_EYE.arch[1][0] + 8 && Math.abs(z - AZURE_EYE.center[2]) < 8) {
+    d = Math.min(d, -capsule(x, y, AZURE_EYE.center[2] + (z - AZURE_EYE.center[2]) * .78, ...AZURE_EYE.arch, 4.8));
+  }
+  if (x > -137 && x < 214 && z > -279 && z < -154 && y > -84 && y < -16) {
+    const potential = tunnelPotential(x,y,z);
+    d = Math.max(d, (potential * 1.65 - 1) * 12);
+    d = Math.min(d, -(potential - 1) * 8);
+  }
+  d = Math.min(d, -cavity);
+  for (const maze of MAZES) if (Math.abs(x-maze.center[0]) < maze.width*maze.cell/2+3 && Math.abs(z-maze.center[2]) < maze.height*maze.cell/2+3 && y > -92 && y < -12) {
+    for (const [cx,cz,w,h] of maze.walls) {
+      d = Math.max(d, Math.min(w/2 - Math.abs(x-cx), h/2 - Math.abs(z-cz), y+92, -12-y));
+    }
+  }
+  return d;
+}
+export const FIELD_STATION = {
+  deckY:2.6,porchY:6.6,stairX:13,stairStart:155.1,stairRun:.48,stairCount:12,
+};
+export const STATION_STEPS=Array.from({length:13},(_,i)=>({
+  position:[13,2.6+i/3-.1,155.1+i*.48],size:[4.5,.2,.56],
+}));
+const templeHeights=[];
+for(let x=68;x<=112;x+=4)for(let z=-180;z<=-132;z+=4)templeHeights.push(floorHeight(x,z));
+export const SANCTUARY={
+  center:[90,-156],floorY:Math.ceil(Math.max(...templeHeights))+3,
+  bottomY:Math.floor(Math.min(...templeHeights))-.5,
+};
+export const SANCTUARY_STEPS=Array.from({length:4},(_,i)=>({
+  position:[90,SANCTUARY.floorY-2.15+i*.6,-156],size:[44-i*2,.7,48-i*2],
+}));
+export const PLANE={name:'The Wayfarer',position:[118,floorHeight(118,45)+1.85,45],yaw:.45};
+export function planePoint(x,y,z){
+  return [PLANE.position[0]+x*Math.cos(PLANE.yaw)+z*Math.sin(PLANE.yaw),PLANE.position[1]+y,PLANE.position[2]-x*Math.sin(PLANE.yaw)+z*Math.cos(PLANE.yaw)];
+}
+export const SUPPORT_BOXES=[
+  {position:[0,2.425,139.5],size:[9,.35,32]},
+  {position:[0,2.4,153],size:[17,.4,8]},
+  {position:[9,2.4,154.6],size:[13,.4,4]},
+  {position:[13,6.45,162.6],size:[14,.3,3.5]},
+  {position:[13,6.45,169],size:[12,.3,10]},
+  ...STATION_STEPS,...SANCTUARY_STEPS,
+  {position:[90,(SANCTUARY.bottomY+SANCTUARY.floorY-2.5)/2,-156],size:[44,SANCTUARY.floorY-2.5-SANCTUARY.bottomY,48]},
+];
+export function solidDensity(x,y,z){
+  let d=density(x,y,z);
+  for(const b of SUPPORT_BOXES){
+    if(Math.abs(x-b.position[0])>b.size[0]/2+2||Math.abs(z-b.position[2])>b.size[2]/2+2)continue;
+    d=Math.max(d,Math.min(...[x,y,z].map((v,i)=>b.size[i]/2-Math.abs(v-b.position[i]))));
+  }
+  return d;
+}
+export function walkingFloor(x,z){
+  let y=floorHeight(x,z);
+  for(const b of SUPPORT_BOXES)if(Math.abs(x-b.position[0])<=b.size[0]/2&&Math.abs(z-b.position[2])<=b.size[2]/2)y=Math.max(y,b.position[1]+b.size[1]/2);
+  return y;
+}
+export function supportBelow(x,z,startY){
+  let air=startY;
+  for(let i=0;i<35&&solidDensity(x,air,z)>=0;i++)air++;
+  if(solidDensity(x,air,z)>=0)return null;
+  for(let y=air-.5;y>=-102;y-=.5){
+    if(solidDensity(x,y,z)>=0){
+      let a=y,b=y+.5;
+      for(let i=0;i<12;i++){const m=(a+b)/2;if(solidDensity(x,m,z)>=0)a=m;else b=m;}
+      return(a+b)/2;
+    }
+  }
+  return null;
+}
+export function groundedPosition(x,z,startY,lift=1.4){
+  const ground=supportBelow(x,z,startY);
+  return ground===null?null:[x,ground+lift,z];
+}
+export function standingStoneLayout(){
+  const rng=random(774),uprights=[],lintels=[];
+  for(let pair=0;pair<6;pair++){
+    const angle=pair/6*Math.PI*2;
+    const bases=[-.19,.19].map(offset=>{
+      const a=angle+offset,x=-185+Math.cos(a)*18,z=8+Math.sin(a)*18;
+      let ground=Infinity;
+      for(const dx of[-2,0,2])for(const dz of[-2,0,2])ground=Math.min(ground,floorHeight(x+dx,z+dz));
+      return{x,z,ground};
+    });
+    const top=Math.max(...bases.map(b=>b.ground))+11.5+rng()*1.5;
+    for(const b of bases){const h=top-b.ground+.2;uprights.push({position:[b.x,b.ground-.2+h/2,b.z],size:[3.5,h,3.1],yaw:-angle,top,ground:b.ground});}
+    const dx=bases[1].x-bases[0].x,dz=bases[1].z-bases[0].z;
+    lintels.push({position:[(bases[0].x+bases[1].x)/2,top+1.05,(bases[0].z+bases[1].z)/2],size:[Math.hypot(dx,dz)+4,2.2,3.7],yaw:-Math.atan2(dz,dx),supports:[pair*2,pair*2+1]});
+  }
+  return{uprights,lintels};
+}
+export const REGIONS = [
+  { id: 'shallows', name: 'Sunwash Shallows', short: 'The shallows', depth: '0 - 18 m', color: '#b8d7a2', number: '01', gear: null, target: [0, -7, 95], description: 'Warm light. Familiar waters. Your first discoveries.', fog: '#287f75', murk: .012 },
+  { id: 'kelp', name: 'The Kelp Wilds', short: 'Kelp wilds', depth: '18 - 35 m', color: '#bdd16f', number: '02', gear: 'fins', target: [-25, -23, 10], description: 'An emerald forest moving with the current.', fog: '#276957', murk: .019 },
+  { id: 'cathedral', name: 'The Cathedral', short: 'Sunlit caves', depth: '22 - 38 m', color: '#e5c992', number: '03', gear: 'rebreather', target: [-94, -22, -9], description: 'A break in the stone. A cathedral made of light.', fog: '#337e7b', murk: .013 },
+  { id: 'hollow', name: 'Lightless Hollow', short: 'Lightless hollow', depth: '35 - 58 m', color: '#b7a3d8', number: '04', gear: 'lamp', target: [92, -42, -66], description: 'Beyond the reach of daylight, life makes its own.', fog: '#162e48', murk: .028 },
+  { id: 'abyss', name: 'The Sunken Archive', short: 'Sunken archive', depth: '50 - 70 m', color: '#82c6d6', number: '05', gear: 'suit', target: [0, -54, -122], description: 'At the bottom of the lake, a story waits to surface.', fog: '#13364b', murk: .024 },
+  { id: 'stone', name: 'The First Circle', short: 'Prehistoric circle', depth: '16 - 34 m', color: '#cfb99a', number: '06', gear: 'fins', target: [-185,-24,8], bounds: [40,20,37], description: 'Upright stones mark a valley older than the lake. A sun-disc waits among them.', fog: '#397c70', murk: .014 },
+  { id: 'greek', name: 'The Marble Sanctuary', short: 'Greek sanctuary', depth: '38 - 58 m', color: '#e9d7ae', number: '07', gear: 'rebreather', target: [90,SANCTUARY.floorY+5,-156], bounds: [37,20,27], description: 'Fluted columns, a flooded temple and a socket shaped like the sun.', fog: '#316d7a', murk: .013 },
+  { id: 'thermal', name: 'Ember Rift', short: 'Hydrothermal vents', depth: '42 - 70 m', color: '#efac72', number: '08', gear: 'suit', hazard: 'heat', target: [190,-52,-145], bounds: [44,28,40], description: 'Black smokers boil beneath a failed thermal regulator. Heat protection recommended.', fog: '#576248', murk: .027 },
+  { id: 'frozen', name: 'Frostmere Basin', short: 'Freezing basin', depth: '24 - 58 m', color: '#a5dfea', number: '09', gear: 'rebreather', hazard: 'cold', target: [-205,-39,-130], bounds: [43,27,42], description: 'A freezing spring has grown blue crystals around a lost survey cache.', fog: '#427a91', murk: .018 },
+  { id: 'radiation', name: 'The Silent Works', short: 'Radioactive works', depth: '18 - 45 m', color: '#c4df78', number: '10', gear: 'rebreather', hazard: 'radiation', target: [205,-30,45], bounds: [40,24,39], description: 'A wrecked industrial station. Repair the survey beacon; do not linger unshielded.', fog: '#44724d', murk: .033 },
+  { id: 'maze', name: 'The Drowned Labyrinth', short: 'Stone labyrinth', depth: '24 - 74 m', color: '#c5b498', number: '11', gear: 'lamp', target: MAZE.point(0), description: 'The old sluice needs a crank. Beyond it: a true maze with one continuous route.', fog: '#263c4b', murk: .022 },
+  { id: 'caverns', name: 'The Underlake', short: 'Great cave system', depth: '30 - 85 m', color: '#a899cf', number: '12', gear: 'suit', target: [100,-55,-235], description: 'Vast chambers and flowing stone tunnels. The last expedition log is here.', fog: '#1e354f', murk: .019 },
+  { id: 'vault', name: 'The Spiral Vault', short: 'Second stone maze', depth: '35 - 76 m', color: '#b7c9a8', number: '13', gear: 'suit', target: MAZES[1].point(0), description: 'A second branching maze beyond the great cavern. Every turn belongs to the same lake.', fog: '#2c4850', murk: .020 },
+];
+export const EQUIPMENT = [
+  { id: 'fins', name: 'Current fins', cost: 3, symbol: '&#8779;', description: 'Swim against the kelp current. Unlock the Kelp Wilds.' },
+  { id: 'rebreather', name: 'Deep-water rebreather', cost: 5, symbol: '&#9678;', description: 'Double your air supply. Explore the sunlit Cathedral.' },
+  { id: 'lamp', name: 'Cave lamp', cost: 7, symbol: '&#9788;', description: 'A powerful dive light. Enter the Lightless Hollow.' },
+  { id: 'suit', name: 'Abyssal exosuit', cost: 9, requires:['lamp','deep-suit'],maxDepth:95,color:'#d7b85b',symbol: '&#9671;', description: 'A 95 m pressure-rated exosuit. Reach the lakebed and deepest caves.' },
+];
+export const DIVING_SUITS=[
+  {id:'survey-suit',name:'Reef survey suit',cost:4,requires:['fins'],maxDepth:35,color:'#67b7b0',symbol:'&#9671;',description:'A teal 35 m wetsuit. Explore the kelp, standing stones and plane wreck.'},
+  {id:'deep-suit',name:'Reinforced deep suit',cost:8,requires:['survey-suit','rebreather'],maxDepth:55,color:'#7799cb',symbol:'&#9671;',description:'A blue 55 m drysuit. Reach the marble sanctuary and deeper passages.'},
+];
+export const PROTECTION = [
+  { id: 'heat', name: 'Heat protection suit', cost: 12, requires: ['suit'], symbol: '&#9832;', description: 'Insulates against the boiling water of Ember Rift.' },
+  { id: 'cold', name: 'Thermal cold liner', cost: 12, requires: ['rebreather'], symbol: '&#10052;', description: 'Prevents hypothermia in Frostmere Basin.' },
+  { id: 'radiation', name: 'Radiation shielding', cost: 16, requires: ['rebreather'], symbol: '&#9762;', description: 'Seals your dive kit against the Silent Works contamination.' },
+];
+export const SHOP_EQUIPMENT=[EQUIPMENT[0],DIVING_SUITS[0],EQUIPMENT[1],DIVING_SUITS[1],EQUIPMENT[2],EQUIPMENT[3],...PROTECTION];
+export function depthSuit(owned){
+  return [EQUIPMENT[3],DIVING_SUITS[1],DIVING_SUITS[0]].find(s=>owned.includes(s.id))||{id:'starter',name:'Shoreline suit',maxDepth:18,color:'#d4a077'};
+}
+export function equipmentReady(gear, owned) {
+  const required = gear.requires || EQUIPMENT.slice(0, EQUIPMENT.indexOf(gear)).map(g => g.id);
+  return required.every(id => owned.includes(id));
+}
+export function regionAt(x, y, z) {
+  if (y > -2) return REGIONS[0];
+  for (const c of CAVES) if (Math.hypot((x - c.center[0]) / (c.radius[0] + 2), (y - c.center[1]) / (c.radius[1] + 2), (z - c.center[2]) / (c.radius[2] + 2)) < 1.12) return REGIONS.find(r => r.id === c.id);
+  if(tunnelPotential(x,y,z)>1)return REGIONS.find(r=>r.id==='caverns');
+  for (const r of REGIONS) if (r.bounds && Math.hypot(...r.target.map((v,i) => ([x,y,z][i] - v) / r.bounds[i])) < 1) return r;
+  if (z < -90 && y < -38 || y < -51) return REGIONS[4];
+  if (y < -18 && z < 64) return REGIONS[1];
+  return REGIONS[0];
+}
+export function canEnter(region, owned) {
+  if (!region.gear) return true;
+  const index = EQUIPMENT.findIndex(e => e.id === region.gear);
+  return EQUIPMENT.slice(0, index + 1).every(e => owned.includes(e.id));
+}
+export function lightAt(x, y, z, daylight) {
+  const c = CAVES.find(c => Math.hypot((x - c.center[0]) / c.radius[0], (y - c.center[1]) / c.radius[1], (z - c.center[2]) / c.radius[2]) < 1);
+  const cave = c ? (c.skylight ? .48 : .035) : tunnelPotential(x,y,z)>1 ? .035 : 1;
+  return .025 + daylight * Math.exp(-Math.max(0, -y) * .028) * cave;
+}
+export function makeRelics() {
+  const rng = random(876);
+  const relics = [];
+  for (let region = 0; region < REGIONS.length; region++) {
+    const r = REGIONS[region], count = region === 0 ? 12 : 10;
+    for (let i = 0; i < count; i++) {
+      const angle = i / count * Math.PI * 2, radius = 5 + rng() * (region === 0 ? 24 : 12);
+      const x = r.target[0] + Math.cos(angle) * radius, z = r.target[2] + Math.sin(angle) * radius;
+      let y = floorHeight(x, z) + 2;
+      if (region === 0) y = Math.max(y, -14);
+      if (region === 2 || region === 3 || region >= 5) y = r.target[1] - 2 + rng() * 4;
+      // Keep collectibles inside navigable water and within their intended equipment gate.
+      if (density(x, y, z) > -1 || regionAt(x, y, z).id !== r.id) {
+        let position = [r.target[0] + Math.cos(angle) * 4, r.target[1] + i * .12, r.target[2] + Math.sin(angle) * 4];
+        if (region >= 5) {
+          const maze = r.id === 'maze' ? MAZE : r.id === 'vault' ? MAZES[1] : null;
+          position = maze ? maze.point(Math.floor(i*(maze.width*maze.height-1)/count)) : [r.target[0]+Math.cos(angle)*1.5,r.target[1],r.target[2]+Math.sin(angle)*1.5];
+        }
+        relics.push({ id: `${r.id}-${i}`, region: r.id, position, value: region < 5 ? region + 1 : 3 });
+      } else relics.push({ id: `${r.id}-${i}`, region: r.id, position: [x, y, z], value: region < 5 ? region + 1 : 3 });
+      const relic=relics.at(-1);
+      const maze=r.id==='maze'?MAZES[0]:r.id==='vault'?MAZES[1]:null;
+      if(maze)relic.position=maze.point(Math.floor(i*(maze.width*maze.height-1)/10));
+      if(r.id==='stone'||r.id==='thermal'){
+        const distance=r.id==='stone'?10.5:12;
+        relic.position=[r.target[0]+Math.cos(angle)*distance,r.target[1],r.target[2]+Math.sin(angle)*distance];
+      }
+      if(r.id==='greek')relic.position=[90+(i%5-2)*5.5,SANCTUARY.floorY+1.4,-156+(i<5?-7:7)];
+      else{
+        let p=groundedPosition(relic.position[0],relic.position[2],r.target[1]+3);
+        if(r.id==='shallows'&&p&&p[1]<-17.5)p=groundedPosition(relic.position[0],relic.position[2]+28,-3);
+        if(p&&regionAt(...p).id===r.id)relic.position=p;
+      }
+      Object.assign(relic,relicIdentity(r.id,i));
+    }
+  }
+  return relics;
+}
+export function purchase(state, id) {
+  const gear = SHOP_EQUIPMENT.find(g => g.id === id);
+  if (!gear || state.owned.includes(id)) return false;
+  if (!equipmentReady(gear, state.owned) || state.credits < gear.cost) return false;
+  state.credits -= gear.cost; state.owned.push(id);
+  return true;
+}
+export function swimStep(position, delta, owned, unlocks = []) {
+  const result = [...position];
+  // Axis-separated collision produces wall sliding; substeps prevent tunneling through roofs.
+  const steps = Math.max(1, Math.ceil(Math.hypot(...delta) / .45));
+  for (let s = 0; s < steps; s++) for (let axis = 0; axis < 3; axis++) {
+    const candidate = [...result]; candidate[axis] += delta[axis] / steps;
+    if (Math.abs(candidate[0]) > WORLD_LIMIT || Math.abs(candidate[2]) > WORLD_LIMIT || candidate[1] > 65 || candidate[1] < -92) continue;
+    if(candidate[1]<-depthSuit(owned).maxDepth&&candidate[1]<result[1])continue;
+    if (PUZZLE_GATES.some(g => !unlocks.includes(g.unlock) && candidate.every((v,i) => Math.abs(v-g.position[i]) < g.size[i]/2 + .8))) continue;
+    if (solidDensity(...candidate) < -.8 && canEnter(regionAt(...candidate), owned)) result[axis] = candidate[axis];
+  }
+  return result;
+}

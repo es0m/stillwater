@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#102b2b">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <meta name="description" content="An original, procedural lake-diving expedition. Explore a continuous underwater world, discover relics, and venture deeper.">
+  <title>Stillwater / An underwater expedition</title>
+</head>
+<body>
+  <canvas id="world" aria-label="Interactive 3D lake exploration"></canvas>
+  <div id="vignette"></div>
+  <div id="loading"><span class="brand-mark">S<span>~</span></span><h1>STILLWATER</h1><p id="load-status">Sculpting the lakebed...</p><div class="load-track"><i></i></div></div>
+  <header>
+    <a class="wordmark" href="#" id="home"><span class="brand-mark small">S<span>~</span></span>STILLWATER<span class="edition">FIELD EXPEDITION / 001</span></a>
+    <nav aria-label="Expedition navigation">
+      <button id="map-button"><span class="nav-icon">&#9671;</span> Lake map <kbd>M</kbd></button>
+      <button id="journal-button"><span class="nav-icon">&#9636;</span> Field journal <kbd>J</kbd></button>
+      <button id="settings-button" class="icon-button" aria-label="Environment settings">&#9881;</button>
+    </nav>
+  </header>
+  <main id="intro">
+    <div class="eyebrow"><span class="live-dot"></span> A WORLD BENEATH THE SURFACE</div>
+    <h1>Some secrets<br>lie <em>deeper.</em></h1>
+    <p class="intro-copy">Leave the shore behind. Follow the light through<br class="desktop"> forgotten waters. Find what the lake has kept.</p>
+    <div class="intro-actions"><button class="primary" id="dive-button">Begin expedition <span>&#8599;</span></button><button class="text-button" id="tour-button">Take a look around <span>&#8594;</span></button></div>
+    <div class="expedition-note"><span class="note-line"></span> ONE LAKE. THIRTEEN REGIONS. A MISSING EXPEDITION.</div>
+  </main>
+  <aside id="location-label"><span class="live-dot"></span><span id="scene-name">THE SURFACE</span><span class="label-line"></span><span id="scene-detail">Stillwater Field Station</span></aside>
+  <div id="hud" hidden>
+    <section class="dive-status"><div class="eyebrow">CURRENT LOCATION</div><h2 id="region-name">Sunwash shallows</h2><p id="region-description">The beginning of something deeper.</p><div class="vitals"><div><strong id="depth">0.0</strong><span>METERS DEEP</span></div><div><strong id="oxygen">100<span>%</span></strong><span>OXYGEN</span></div></div><div class="oxygen-track"><i id="oxygen-bar"></i></div><div class="hud-row"><span id="visibility">VISIBILITY 32 M</span><span id="clock">09:00</span></div></section>
+    <div id="crosshair"></div>
+    <div id="interaction" hidden><kbd>E</kbd><span>Recover relic</span></div>
+    <div class="survival-status"><span>HEALTH <strong id="health">100</strong>%</span><span id="hazard-status">ENVIRONMENT STABLE</span><span><strong id="mission-points">0</strong> MISSION POINTS</span></div>
+    <div class="dive-bottom"><span><kbd>W A S D</kbd> move <kbd>SPACE / C</kbd> depth <kbd>SHIFT</kbd> boost <kbd>F</kbd> lamp</span><button id="objects-button">Objects <kbd>I</kbd></button><button id="missions-button">Missions <kbd>N</kbd></button><button id="equipment-button">Equipment <kbd>B</kbd></button><button id="return-button">Camp <kbd>R</kbd></button></div>
+    <div id="inventory"><span class="relic-symbol">&#10023;</span><strong id="relic-count">0</strong><span>RESEARCH CREDITS</span><span class="separator"></span><span id="gear-label">STARTER KIT</span></div>
+  </div>
+  <div id="overview-controls" hidden><span>Drag to orbit &nbsp; / &nbsp; Scroll to explore</span><button class="primary" id="overview-dive">Enter the water &#8599;</button></div>
+  <section id="regions-strip" aria-label="Lake regions">
+    <div class="strip-heading"><span>THE LAKE, LAYER BY LAYER / SCROLL TO EXPLORE</span><span>01 &mdash; 13</span></div>
+    <div id="region-cards"></div>
+  </section>
+  <div id="compass"><span>N</span><i></i><span id="bearing">004&deg;</span></div>
+  <footer id="intro-footer"><span>PROCEDURAL WORLD / HANDCRAFTED DISCOVERIES</span><span><span class="live-dot"></span> <span id="day-label">09:00 / MORNING LIGHT</span></span></footer>
+  <div id="toast" role="status" hidden></div>
+  <div id="pause" hidden><div class="eyebrow">TAKE A BREATH</div><h2>The lake can wait.</h2><p>Click to resume. Escape releases your mouse.</p><button id="resume-button" class="primary">Resume expedition &#8599;</button></div>
+  <dialog id="panel" aria-labelledby="panel-title"><div class="panel-top"><span class="eyebrow">STILLWATER FIELD STATION</span><button id="close-panel" class="icon-button" aria-label="Close panel">&#10005;</button></div><div id="panel-content"></div></dialog>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

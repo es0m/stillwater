@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><link rel="icon" href="/favicon.svg"><title>Stillwater material GPU fixture</title>
+<style>body{margin:0;background:#101c20;color:#dce7dc;font:16px sans-serif}header{position:absolute;left:30px;top:20px;pointer-events:none}h1{font-size:22px;margin:0 0 8px}p{margin:0;max-width:660px;color:#aabbb5}canvas{display:block;width:100vw;height:100vh}</style>
+<header><h1>Stillwater / generated surfaces + procedural forms</h1><p>Limestone, carved marble and timber above; mechanism bronze, weathered alloy and lake silt below. Locally bundled Image Intelligence textures.</p></header>
+<canvas></canvas>
+<script type="module">
+import * as THREE from 'three';
+import { createAssetMaterials } from '/src/asset-materials.js';
+import { erodedBlockGeometry, airfoilGeometry } from '/src/asset-geometry.js';
+import { createRelicModel, createPartModel } from '/src/treasure-models.js';
+const canvas=document.querySelector('canvas'),options={canvas,antialias:true,preserveDrawingBuffer:true};
+if(new URLSearchParams(location.search).get('webgl')==='1')options.context=canvas.getContext('webgl',options);
+const renderer=new THREE.WebGLRenderer(options);renderer.setSize(innerWidth,innerHeight);
+renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.2;
+const materials=createAssetMaterials({value:0});await materials.ready;
+const names=['limestone','marble','timber','bronze','alloy','silt','terrain'];
+const swatches=names.map(name=>materials.textured(name,'#ffffff',{textureScale:.65,metalness:name==='bronze'?.6:name==='alloy'?.4:0,roughness:.82}));
+function light(scene){
+  scene.add(new THREE.HemisphereLight('#e4f2ee','#48534c',2));
+  const sun=new THREE.DirectionalLight('#fff0d6',3);sun.position.set(-5,9,7);scene.add(sun);
+}
+window.materialsFixture={
+  run(){
+    const scene=new THREE.Scene();light(scene);
+    const camera=new THREE.OrthographicCamera(-1,1,1,-1,.1,10);camera.position.z=3;
+    const mesh=new THREE.Mesh(new THREE.PlaneGeometry(2,2,16,16));scene.add(mesh);
+    const target=new THREE.WebGLRenderTarget(128,128),pixels=new Uint8Array(128*128*4),samples=[];
+    renderer.setRenderTarget(target);
+    for(let i=0;i<names.length;i++){
+      mesh.material=swatches[i];renderer.render(scene,camera);renderer.readRenderTargetPixels(target,0,0,128,128,pixels);
+      let total=0;const colors=new Set();
+      for(let y=8;y<120;y++)for(let x=8;x<120;x++){const k=(y*128+x)*4;total+=pixels[k]+pixels[k+1]+pixels[k+2];colors.add((pixels[k]<<16)|(pixels[k+1]<<8)|pixels[k+2]);}
+      samples.push({name:names[i],mean:total/(112*112*3),colors:colors.size});
+    }
+    renderer.setRenderTarget(null);target.dispose();
+    const gallery=new THREE.Scene();gallery.background=new THREE.Color('#17282c');light(gallery);
+    const cameraGallery=new THREE.PerspectiveCamera(42,innerWidth/innerHeight,.1,100);cameraGallery.position.set(8,12,16);cameraGallery.lookAt(0,.3,0);
+    function add(geometry,material,p,scale=[1,1,1]){
+      const mesh=new THREE.Mesh(geometry,material);mesh.position.set(...p);mesh.scale.set(...scale);gallery.add(mesh);return mesh;
+    }
+    const positions=[[-3.5,0,-2.1],[0,0,-2.1],[3.5,0,-2.1],[-3.5,0,2.1],[0,0,2.1],[3.5,0,2.1]];
+    for(let i=0;i<6;i++)add(new THREE.BoxGeometry(3,.16,3),swatches[i],positions[i]);
+    for(const x of[-4.15,-2.85])add(erodedBlockGeometry(x*31),swatches[0],[x,1.1,-2.1],[.65,2,.75]);
+    add(erodedBlockGeometry(81),swatches[0],[-3.5,2.25,-2.1],[2.5,.4,.85]);
+    const vase=createRelicModel({kind:'amphora'},{...materials,ceramic:materials.marble});vase.position.set(0,1.5,-2.1);gallery.add(vase);
+    for(let j=0;j<5;j++)add(new THREE.BoxGeometry(2.7,.12,.43),j%2?materials.darkWood:materials.wood,[3.5,.24+j*.015,-3.1+j*.5]);
+    const gear=createPartModel({kind:'drive-gear'},materials);gear.scale.setScalar(1.6);gear.position.set(-3.5,2.34,2.1);gallery.add(gear);
+    add(new THREE.SphereGeometry(.83,48,32),swatches[4],[0,.95,2.1]);
+    add(airfoilGeometry({root:0,span:2.6,rootZ:-.4,tipZ:.1,rootChord:1.6,tipChord:.8}),swatches[4],[-1.3,.2,2.1]);
+    const shell=createRelicModel({kind:'shell'},materials);shell.position.set(3.5,1.5,2.1);gallery.add(shell);
+    renderer.render(gallery,cameraGallery);
+    return{webgl:renderer.capabilities.isWebGL2?2:1,textures:materials.textureStatus,samples,error:renderer.getContext().getError()};
+  },
+};
+</script></html>
