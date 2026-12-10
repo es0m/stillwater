@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { AZURE_EYE, CAVES, MAZES, TUNNEL_NODES, REGIONS, EQUIPMENT, PROTECTION, PUZZLE_GATES, density, solidDensity, floorHeight, regionAt, swimStep, purchase, lightAt, SANCTUARY, makeRelics } from '../src/world-data.js';
+import { AZURE_EYE, CAVES, MAZES, TUNNEL_NODES, REGIONS, REGION_BASINS, WORLD_LIMIT, EQUIPMENT, PROTECTION, PUZZLE_GATES, density, solidDensity, floorHeight, regionAt, swimStep, purchase, lightAt, SANCTUARY, makeRelics } from '../src/world-data.js';
 import { CHESTS, HOTSPOTS, MISSIONS, STORY, newExpeditionState, updateMissions, missionPoints, makeMechanismParts, openChest, useItem, collectPart, completeMechanisms, migrateFragments, hazardDamage, interactionReachable } from '../src/expedition.js';
 import { MECHANISMS } from '../src/relic-data.js';
 
@@ -35,6 +35,9 @@ test('both generated mazes are branching trees with physically swimmable solutio
   }
 });
 test('metaball tunnels connect the large cavern and both maze approaches',()=>{
+  const approach=CAVES.find(c=>c.id==='caverns');
+  traverse([approach.entrance[0],-3,approach.entrance[2]],approach.entrance);
+  traverse(approach.entrance,approach.exit);
   for(let i=1;i<TUNNEL_NODES.length;i++)traverse(TUNNEL_NODES[i-1].slice(0,3),TUNNEL_NODES[i].slice(0,3));
   traverse(MAZES[0].point(62),TUNNEL_NODES[0].slice(0,3));
   traverse(TUNNEL_NODES.at(-1).slice(0,3),CAVES.find(c=>c.id==='vault').exit);
@@ -49,6 +52,23 @@ test('expanded open-water regions can be entered continuously from surface water
     traverse([r.target[0],-3,r.target[2]],r.target);
   }
   for(const r of REGIONS)assert.ok(density(...r.target)<-.8,`${r.id} preview must be navigable`);
+});
+test('sloping channels connect the inner lake to every remote basin underwater',()=>{
+  for(const basin of REGION_BASINS){
+    const [x,z,depth]=basin.from;
+    traverse([x,depth+8,z],[basin.center[0],basin.depth+8,basin.center[1]]);
+  }
+});
+test('the irregular lake closes into dry shoreline before the terrain boundary',()=>{
+  for(let t=-WORLD_LIMIT;t<=WORLD_LIMIT;t+=12)for(const p of[[t,WORLD_LIMIT],[t,-WORLD_LIMIT],[WORLD_LIMIT,t],[-WORLD_LIMIT,t]])assert.ok(floorHeight(...p)>0,`open lake edge at ${p}`);
+});
+test('85 m equipment reaches the remote sanctuary and protected basins without an abyssal suit',()=>{
+  const gear=[...owned.filter(id=>id!=='suit'),'survey-suit','deep-suit'];
+  for(const id of['greek','frozen','radiation']){
+    const r=REGIONS.find(r=>r.id===id),start=[r.target[0],-3,r.target[2]];
+    const end=swimStep(start,r.target.map((v,i)=>v-start[i]),gear,unlocks);
+    assert.ok(Math.hypot(...end.map((v,i)=>v-r.target[i]))<.01,`${id} approach stopped at ${end}`);
+  }
 });
 test('treasure and mechanisms are placed in accessible water, not embedded in terrain',()=>{
   for(const o of [...CHESTS,...HOTSPOTS,...makeMechanismParts()])assert.ok(solidDensity(...o.position)<-.8,`${o.id}: ${o.position}`);

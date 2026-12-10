@@ -101,7 +101,7 @@ export function createAssetMaterials(time) {
     const terrain=finish==='terrain',image=finish?maps[terrain?'silt':finish]:null;
     material.extensions = { derivatives: true };
     material.userData.finish=finish;
-    material.customProgramCacheKey=()=>`stillwater-surface-v2-${finish||'procedural'}`;
+    material.customProgramCacheKey=()=>`stillwater-surface-v3-${finish||'procedural'}`;
     material.onBeforeCompile = shader => {
       shader.uniforms.uSurface = { value: surface };
       shader.uniforms.uOrganicBump = { value: microBump };
@@ -135,20 +135,31 @@ export function createAssetMaterials(time) {
         }\n`+shader.fragmentShader;
       shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
         vec3 organicGrain = triplanarSample(uSurface,vOrganicWorld * .21);
+        vec3 organicMacro = triplanarSample(uSurface,vOrganicWorld * .027 + vec3(7.3,11.1,3.8));
         ${image?`
-          vec3 finishColor=triplanarSample(uFinishColor,vOrganicWorld*uFinishScale);
-          vec3 finishDetail=triplanarSample(uFinishDetail,vOrganicWorld*uFinishScale);
+          vec3 finishPoint=vOrganicWorld*uFinishScale+(organicMacro-.5)*${finish==='timber'?'.045':'.32'};
+          vec3 finishColor=triplanarSample(uFinishColor,finishPoint);
+          vec3 finishDetail=triplanarSample(uFinishDetail,finishPoint);
           ${terrain?`
             float cliff=smoothstep(.22,.7,1.-abs(normalize(vOrganicNormal).y)+organicGrain.g*.16);
-            finishColor=mix(finishColor,triplanarSample(uCliffColor,vOrganicWorld*.32),cliff);
-            finishDetail=mix(finishDetail,triplanarSample(uCliffDetail,vOrganicWorld*.32),cliff);
+            finishColor=mix(finishColor,triplanarSample(uCliffColor,vOrganicWorld*.32+(organicMacro-.5)*.32),cliff);
+            finishDetail=mix(finishDetail,triplanarSample(uCliffDetail,vOrganicWorld*.32+(organicMacro-.5)*.32),cliff);
             float grass=smoothstep(-.4,2.,vOrganicWorld.y)*(1.-cliff);
             finishColor=mix(finishColor,vec3(.98),grass);
             finishDetail=mix(finishDetail,vec3(.5,.9,0.),grass);
           `:''}
+          ${finish==='limestone'||terrain?`
+            float bed=vOrganicWorld.y*.43+organicMacro.g*4.+organicGrain.g*.35;
+            float footprint=max(fwidth(bed),.005);
+            float joint=1.-smoothstep(.025,.025+footprint*1.5,abs(fract(bed)-.5));
+            float wall=1.-pow(abs(normalize(vOrganicNormal).y),3.);
+            finishColor*=1.-joint*wall*.16*${terrain?'cliff':'1.'};
+            float encrust=smoothstep(.57,.76,organicMacro.g+organicGrain.g*.15)*smoothstep(-.2,.7,vOrganicNormal.y)*(1.-smoothstep(-.5,1.,vOrganicWorld.y));
+            finishColor=mix(finishColor,finishColor*vec3(.76,.88,.68),encrust*.3);
+          `:''}
           diffuseColor.rgb*=finishLinear(finishColor)*(.92+organicGrain.g*.16);
         `:`
-          diffuseColor.rgb *= .82 + organicGrain.r * .3;
+          diffuseColor.rgb *= .82 + organicGrain.r * .18 + organicMacro.g*.12;
           float algae = smoothstep(.6,.9,organicGrain.g) * smoothstep(-.1,.8,vOrganicNormal.y);
           diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(.72,.9,.65), algae*.22);
         `}
@@ -157,7 +168,9 @@ export function createAssetMaterials(time) {
       `).replace('#include <metalnessmap_fragment>',`#include <metalnessmap_fragment>
         ${image?'metalnessFactor*=finishDetail.b;':''}
       `).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-        float organicHeight = ${image?'(finishDetail.r*3.+organicGrain.r*.08)':'(organicGrain.r + organicGrain.b * .27)'} * uOrganicBump;
+        float detailFootprint=max(length(dFdx(vOrganicWorld)),length(dFdy(vOrganicWorld)))*${image?'uFinishScale':'1.'};
+        float detailFade=1.-smoothstep(.008,.065,detailFootprint);
+        float organicHeight = ${image?'(finishDetail.r*3.+organicGrain.r*.08)':'(organicGrain.r + organicGrain.b * .27)'} * uOrganicBump * detailFade;
         vec3 organicDx = dFdx(-vViewPosition), organicDy = dFdy(-vViewPosition);
         vec3 organicR1 = cross(organicDy, normal), organicR2 = cross(normal, organicDx);
         float organicDet = dot(organicDx, organicR1);
@@ -184,6 +197,11 @@ export function createAssetMaterials(time) {
         float shade = .68 + sin(vPlantPhase*1.7)*.12 + vPlantUv.y*.28 + edge*.25;
         diffuseColor.rgb *= shade;
         diffuseColor.rgb += vec3(.09,.13,.035)*(leafRib*.65+vein*.22);
+      `).replace('#include <lights_fragment_end>',`#include <lights_fragment_end>
+        #if NUM_DIR_LIGHTS > 0
+          float throughLeaf=pow(max(0.,-dot(normal,directionalLights[0].direction)),2.);
+          reflectedLight.directDiffuse+=diffuseColor.rgb*directionalLights[0].color*throughLeaf*.075;
+        #endif
       `);
     };
     return material;

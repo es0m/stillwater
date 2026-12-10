@@ -2,7 +2,7 @@ import { chromium } from 'playwright';
 import { createServer } from 'vite';
 import { existsSync, mkdirSync } from 'node:fs';
 import assert from 'node:assert/strict';
-import { REGIONS, EQUIPMENT, PROTECTION, SHOP_EQUIPMENT, AZURE_EYE, SANCTUARY, PLANE, planePoint, makeRelics } from '../src/world-data.js';
+import { REGIONS, EQUIPMENT, PROTECTION, SHOP_EQUIPMENT, AZURE_EYE, SANCTUARY, PLANE, LANDMARKS, MAZES, PUZZLE_GATES, planePoint, makeRelics } from '../src/world-data.js';
 import { CHESTS, HOTSPOTS, makeMechanismParts } from '../src/expedition.js';
 import { MECHANISMS } from '../src/relic-data.js';
 
@@ -93,7 +93,7 @@ try{
   await page.keyboard.press('KeyI');
   assert.equal(await page.locator('#use-object').isDisabled(),true);
   await page.click('#close-panel');await page.evaluate(()=>window.stillwater.test.resume());
-  await page.evaluate(()=>window.stillwater.test.setCredits(100));
+  await page.evaluate(()=>window.stillwater.test.setCredits(160));
   await page.keyboard.press('KeyB');
   const diveEquipment=SHOP_EQUIPMENT.filter(e=>!PROTECTION.includes(e));
   async function checkDepthLimit(p,limit){
@@ -108,12 +108,19 @@ try{
   }
   await checkDepthLimit([AZURE_EYE.center[0],-17.5,AZURE_EYE.center[2]],18);
   for(const gear of diveEquipment){
+    const beforeTank=gear.liters?await page.evaluate(()=>window.stillwater.diagnostics):null;
     await page.click(`[data-buy="${gear.id}"]`);
+    if(gear.liters){
+      const afterTank=await page.evaluate(()=>window.stillwater.diagnostics);
+      assert.equal(afterTank.tankLiters,gear.liters);
+      assert.ok(Math.abs(afterTank.oxygen*gear.liters-beforeTank.oxygen*beforeTank.tankLiters)<.01,'underwater tank purchase preserves existing gas');
+      assert.ok((await page.locator('#tank-label').textContent()).startsWith(`${gear.liters} L /`));
+    }
     if(gear.id==='rebreather')await checkDepthLimit([-94,-34.5,-9],35);
-    if(gear.id==='lamp')await checkDepthLimit([92,-54.5,-66],55);
+    if(gear.id==='lamp')await checkDepthLimit([MAZES[0].point(0)[0],-84.5,MAZES[0].point(0)[2]],85);
   }
   assert.deepEqual(await page.evaluate(()=>window.stillwater.diagnostics.owned),diveEquipment.map(e=>e.id));
-  assert.equal(await page.evaluate(()=>window.stillwater.diagnostics.depthRating),95);
+  assert.equal(await page.evaluate(()=>window.stillwater.diagnostics.depthRating),145);
   await page.screenshot({path:'test-results/04-equipment.png'});
   await page.click('#close-panel');await page.evaluate(()=>window.stillwater.test.resume());
   for(const gear of PROTECTION){
@@ -138,10 +145,12 @@ try{
     if(r.id==='cathedral')await page.evaluate(()=>window.stillwater.test.setLook(.15,.55));
     if(['cathedral','hollow','kelp','maze','vault','caverns','stone','greek'].includes(r.id))await page.screenshot({path:`test-results/05-${r.id}.png`});
   }
-  console.log('PASS: nine equipment purchases and thirteen region classifications');
+  console.log('PASS: equipment purchases, three tank capacities with conserved gas, and thirteen region classifications');
   assert.ok((await page.evaluate(()=>window.stillwater.diagnostics)).terrainChunks>50);
   assert.ok((await page.evaluate(()=>window.stillwater.diagnostics)).visibleTerrainChunks<50,'underwater terrain outside the fog range is culled');
-  assert.ok((await page.evaluate(()=>window.stillwater.diagnostics)).streaming.lowAreas>0,'distant region props use their lower-detail level');
+  await page.evaluate(p=>window.stillwater.test.setPosition(p),[SANCTUARY.center[0],SANCTUARY.floorY+10,SANCTUARY.center[1]+100]);
+  await page.waitForFunction(()=>window.stillwater.diagnostics.streaming.lowAreas>0);
+  assert.ok((await page.evaluate(()=>window.stillwater.diagnostics)).streaming.lowAreas>0,'visible distant landmarks use lower-detail geometry');
   await page.evaluate(()=>{window.stillwater.test.setPosition([43,-28,-22]);window.stillwater.test.setLook(.55,-.4);});
   await page.waitForFunction(()=>document.getElementById('depth').textContent==='28.0');
   await page.screenshot({path:'test-results/09-detailed-wreck.png'});
@@ -211,18 +220,18 @@ try{
   await place([21,8.5,154.5],1.98,-.42);
   await page.screenshot({path:'test-results/19-station-stair-profile.png'});
   console.log('PASS: actual keyboard walking crosses the dock connection and climbs every stair onto the station porch');
-  await place([90,SANCTUARY.floorY+9,-135],0,-.3);
+  await place([SANCTUARY.center[0],SANCTUARY.floorY+9,SANCTUARY.center[1]+21],0,-.3);
   await page.screenshot({path:'test-results/20-grounded-sanctuary.png'});
-  await place([90,SANCTUARY.floorY+8,-130],0,-.55);
+  await place([SANCTUARY.center[0],SANCTUARY.floorY+8,SANCTUARY.center[1]+26],0,-.55);
   await page.screenshot({path:'test-results/20b-sanctuary-mechanism-parts.png'});
-  await place([-185,-11,32],0,-.25);
+  await place([LANDMARKS.stone[0],-20,LANDMARKS.stone[1]+24],0,-.25);
   await page.screenshot({path:'test-results/21-aligned-stone-circle.png'});
   await place([PLANE.position[0]+16,PLANE.position[1]+10,PLANE.position[2]+18],.72,-.35);
   await page.screenshot({path:'test-results/22-sunken-plane.png'});
   const engineCamera=planePoint(4.5,1.2,-5.7),engineTarget=planePoint(6,-.6,-2.0),direction=engineTarget.map((v,i)=>v-engineCamera[i]);
   await place(engineCamera,Math.atan2(-direction[0],-direction[2]),Math.atan2(direction[1],Math.hypot(direction[0],direction[2])));
   await page.screenshot({path:'test-results/25-plane-engine-detail.png'});
-  await place([90,SANCTUARY.floorY+2,-140],0,-.55);
+  await place([SANCTUARY.center[0],SANCTUARY.floorY+2,SANCTUARY.center[1]+16],0,-.55);
   await page.screenshot({path:'test-results/26-mechanical-find-detail.png'});
   await page.keyboard.press('KeyM');await page.click('[data-map-eye]');
   assert.equal(await page.evaluate(()=>window.stillwater.diagnostics.mode),'overview');
@@ -239,10 +248,10 @@ try{
   assert.ok((await page.evaluate(()=>window.stillwater.diagnostics.inventory)).includes('crank'));
   const wheel=HOTSPOTS[0];await place(wheel.position,-Math.PI/2,0);
   await page.keyboard.down('KeyW');await page.waitForTimeout(1000);await page.keyboard.up('KeyW');
-  assert.ok((await page.evaluate(()=>window.stillwater.diagnostics.position[0]))<-206.5);
+  assert.ok((await page.evaluate(()=>window.stillwater.diagnostics.position[0]))<PUZZLE_GATES[0].position[0]-1.5);
   await use('crank','sluice-wheel');
   await place(wheel.position,-Math.PI/2,0);await page.keyboard.down('KeyW');
-  await page.waitForFunction(()=>window.stillwater.diagnostics.position[0]>-199,null,{timeout:10000});
+  await page.waitForFunction(x=>window.stillwater.diagnostics.position[0]>x,PUZZLE_GATES[0].position[0]+6,{timeout:10000});
   await page.keyboard.up('KeyW');
   await chest('circle');
   await place(HOTSPOTS[1].position);await page.keyboard.press('KeyI');
@@ -291,6 +300,7 @@ try{
   await page.reload();await page.waitForFunction(()=>window.stillwater?.diagnostics.models.loaded.length===3);
   assert.equal((await page.evaluate(()=>window.stillwater.diagnostics.collected)).length,3);
   assert.deepEqual(await page.evaluate(()=>window.stillwater.diagnostics.owned),SHOP_EQUIPMENT.map(e=>e.id));
+  assert.equal(await page.evaluate(()=>window.stillwater.diagnostics.tankLiters),36);
   for(const key of ['inventory','opened','parts','mechanisms','credits','unlocks','missions','missionPoints'])assert.deepEqual((await page.evaluate(()=>window.stillwater.diagnostics))[key],finalProgress[key],key);
   console.log('PASS: progress survives reload');
   await page.setViewportSize({width:390,height:844});await page.screenshot({path:'test-results/08-mobile.png'});
@@ -318,7 +328,8 @@ try{
   const migrated=await page.evaluate(()=>window.stillwater.diagnostics);
   assert.equal(migrated.credits,23+MECHANISMS[0].credits);
   assert.equal(migrated.parts.length,10);assert.deepEqual(migrated.mechanisms,['sounder']);
-  assert.equal(migrated.depthRating,95);assert.ok(migrated.owned.includes('deep-suit'));
+  assert.equal(migrated.depthRating,145);assert.ok(migrated.owned.includes('deep-suit'));
+  assert.equal(migrated.tankLiters,8,'old saves keep the starter tank without inventing purchased capacity');
   await page.reload();await page.waitForFunction(()=>window.stillwater?.diagnostics.models.loaded.length===3);
   assert.equal(await page.evaluate(()=>window.stillwater.diagnostics.credits),migrated.credits);
   console.log('PASS: actual legacy browser save migrates coin progress and suit access, persists reconstruction, and cannot farm rewards by reload');

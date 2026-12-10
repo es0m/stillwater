@@ -2,7 +2,7 @@ import './style.css';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { createScene } from './scene.js';
-import { REGIONS, EQUIPMENT, SHOP_EQUIPMENT, DIVING_SUITS, AZURE_EYE, PLANE, CAVES, MAZES, clamp, floorHeight, walkingFloor, regionAt, canEnter, makeRelics, purchase, swimStep, lightAt, nearEye, equipmentReady, depthSuit } from './world-data.js';
+import { REGIONS, EQUIPMENT, SHOP_EQUIPMENT, DIVING_SUITS, AZURE_EYE, PLANE, CAVES, MAZES, clamp, floorHeight, walkingFloor, regionAt, canEnter, makeRelics, purchase, swimStep, lightAt, nearEye, equipmentReady, depthSuit, oxygenTank, oxygenUse } from './world-data.js';
 import { ITEMS, CHESTS, HOTSPOTS, MISSIONS, newExpeditionState, updateMissions, missionPoints, openChest, useItem, collectPart, completeMechanisms, migrateFragments, hazardDamage, closestInteractable, interactionReachable } from './expedition.js';
 import { missionPanel, inventoryPanel } from './expedition-ui.js';
 import { MECHANISMS } from './relic-data.js';
@@ -67,7 +67,7 @@ function overview(index=null){
   mode='overview';paused=false;$('pause').hidden=true;$('hud').hidden=true;document.body.className='overview';$('overview-controls').hidden=false;
   orbit.enabled=true;preview=index;
   orbit.minDistance=18;orbit.maxDistance=330;orbit.maxPolarAngle=Math.PI*.48;
-  if(index===null){camera.position.set(210,190,280);orbit.target.set(0,-5,-65);}
+  if(index===null){orbit.maxDistance=650;camera.position.set(340,310,390);orbit.target.set(0,-25,-130);}
   else if(index==='eye'){
     camera.position.set(AZURE_EYE.center[0]+37,43,AZURE_EYE.center[2]+48);orbit.target.set(...AZURE_EYE.center);
     toast('Azure Eye / Gozo-inspired limestone sinkhole. Descend to 11 m and swim through the eastern arch.');
@@ -99,6 +99,9 @@ function updateHUD(){
   $('region-description').textContent=atEye?'An open limestone shaft. An arch to the lake, eleven meters below.':position.y>0?'A quiet shore. A lake full of possibilities.':region.description;
   $('depth').textContent=Math.max(0,-position.y).toFixed(1);
   $('oxygen').innerHTML=`${Math.ceil(oxygen)}<span>%</span>`;$('oxygen-bar').style.width=`${oxygen}%`;$('oxygen-bar').style.background=oxygen<25?'#edab82':'#e4e9a1';
+  const tank=oxygenTank(state.owned),rate=oxygenUse(state.owned,-position.y,false,1),seconds=rate?Math.floor(oxygen/rate):0;
+  $('tank-label').textContent=`${tank.liters} L / ${tank.name.toUpperCase()}`;
+  $('air-reserve').textContent=rate?`~${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')} RESERVE`:'SURFACE REFILL';
   $('clock').textContent=formatTime(hour);
   $('visibility').textContent=`VISIBILITY ${Math.round(1/(region.murk+murk*.055))} M`;
   $('relic-count').textContent=state.credits;
@@ -147,8 +150,8 @@ function closePanel(){
 function renderPanel(type){
   const content=$('panel-content');
   if(type==='equipment'){
-    content.innerHTML=`<h2 id="panel-title">A little further. A little deeper.</h2><p class="lead">Artifacts, chests and completed instruments fund equipment. Suits unlock 18 / 35 / 55 / 95 m; the best owned suit is equipped automatically. Hazard liners are independent additions.<br>Unsafe environments drain health. Purchases are available anywhere.</p><div class="panel-balance">&#10023; ${state.credits} research credits available</div><div class="equipment-grid">${ALL_EQUIPMENT.map(g=>{const owned=state.owned.includes(g.id),ready=equipmentReady(g,state.owned);return `<article class="equipment-card"><div class="equipment-symbol" ${g.color?`style="color:${g.color}"`:''}>${g.symbol}${g.maxDepth?` ${g.maxDepth} m`:''}</div><h3>${g.name}</h3><p>${g.description}</p><button data-buy="${g.id}" ${owned||!ready||state.credits<g.cost?'disabled':''}>${owned?'Equipped &#10003;':!ready?'Dive upgrade required':`Unlock / ${g.cost} credits`}</button></article>`;}).join('')}</div>`;
-    content.querySelectorAll('[data-buy]').forEach(button=>button.onclick=()=>{if(purchase(state,button.dataset.buy)){save();if(button.dataset.buy==='lamp')lamp=true;updateCards();updateHUD();renderPanel('equipment');toast('Equipment upgraded. A new part of the lake is open.');}});
+    content.innerHTML=`<h2 id="panel-title">A little further. A little deeper.</h2><p class="lead">Artifacts, chests and completed instruments fund equipment. Suits unlock 18 / 35 / 85 / 145 m. Tanks hold 8 / 12 / 24 / 36 L; the strongest owned tank and suit equip automatically. Depth and sprinting consume gas faster; the rebreather remains a separate efficiency upgrade.<br>Hazard liners are independent. Upgrading a tank underwater preserves the gas you already have; surface to refill.</p><div class="panel-balance">&#10023; ${state.credits} research credits available</div><div class="equipment-grid">${ALL_EQUIPMENT.map(g=>{const owned=state.owned.includes(g.id),ready=equipmentReady(g,state.owned);return `<article class="equipment-card"><div class="equipment-symbol" ${g.color?`style="color:${g.color}"`:''}>${g.symbol}${g.maxDepth?` ${g.maxDepth} m`:g.liters?` ${g.liters} L`:''}</div><h3>${g.name}</h3><p>${g.description}</p><button data-buy="${g.id}" ${owned||!ready||state.credits<g.cost?'disabled':''}>${owned?'Owned &#10003;':!ready?'Dive upgrade required':`Unlock / ${g.cost} credits`}</button></article>`;}).join('')}</div>`;
+    content.querySelectorAll('[data-buy]').forEach(button=>button.onclick=()=>{const before=oxygenTank(state.owned).liters;if(purchase(state,button.dataset.buy)){if(position.y<-.8)oxygen*=before/oxygenTank(state.owned).liters;save();if(button.dataset.buy==='lamp')lamp=true;updateCards();updateHUD();renderPanel('equipment');toast('Equipment upgraded. Check your tank reserve and depth rating before heading out.');}});
   }else if(type==='missions'){
     missionPanel(content,state);
   }else if(type==='inventory'){
@@ -189,8 +192,8 @@ function drawMap(){
   const canvas=$('lake-map');if(!canvas)return;
   const ctx=canvas.getContext('2d'),w=canvas.width,h=canvas.height;
   ctx.fillStyle='#1b3d34';ctx.fillRect(0,0,w,h);
-  const point=(x,z)=>[w/2+x*1.18,h*.61+z*1.1];
-  for(let z=-360;z<220;z+=6)for(let x=-380;x<380;x+=6){
+  const scale=Math.min((w-70)/960,(h-70)/730),point=(x,z)=>[w/2+x*scale,35+(z+480)*scale];
+  for(let z=-480;z<250;z+=6)for(let x=-480;x<480;x+=6){
     const y=floorHeight(x,z),p=point(x,z);
     ctx.fillStyle=y>0?'#365441':y>-15?'#4b7f69':y>-30?'#3b6d61':y>-45?'#2a5755':'#214348';if(nearEye(x,z)&&y>0)ctx.fillStyle='#b9b08c';ctx.fillRect(p[0],p[1],8,8);
   }
@@ -201,11 +204,14 @@ function drawMap(){
   [[0,132],[0,95],[-25,26],[-94,-9],[-25,26],[92,-66],[0,-122]].forEach(([x,z],i)=>{const p=point(x,z);if(i===0)ctx.moveTo(...p);else ctx.lineTo(...p);});ctx.stroke();ctx.setLineDash([]);
   REGIONS.forEach(r=>{
     const p=point(r.target[0],r.target[2]);ctx.fillStyle=r.color;ctx.beginPath();ctx.arc(...p,6,0,Math.PI*2);ctx.fill();
-    ctx.font='600 15px sans-serif';ctx.fillText(`${r.number}  ${r.name.toUpperCase()}`,p[0]+13,p[1]-8);
-    ctx.font='12px sans-serif';ctx.fillStyle='#c1cfb5';ctx.fillText(r.depth+(canEnter(r,state.owned)?'':' / LOCKED'),p[0]+13,p[1]+12);
+    const right=p[0]>w*.7||r.id==='stone',offset={cathedral:-30,kelp:25,radiation:-30,caverns:28,thermal:22}[r.id]??-8;
+    ctx.textAlign=right?'right':'left';const labelX=p[0]+(right?-13:13),labelY=p[1]+offset;
+    ctx.font='600 15px sans-serif';ctx.fillText(`${r.number}  ${r.name.toUpperCase()}`,labelX,labelY);
+    ctx.font='12px sans-serif';ctx.fillStyle='#c1cfb5';ctx.fillText(r.depth+(canEnter(r,state.owned)?'':' / LOCKED'),labelX,labelY+20);
   });
+  ctx.textAlign='left';
   const eye=point(AZURE_EYE.center[0],AZURE_EYE.center[2]);ctx.fillStyle='#84c5dd';ctx.beginPath();ctx.arc(...eye,8,0,Math.PI*2);ctx.fill();ctx.font='600 13px sans-serif';ctx.fillText('AZURE EYE',eye[0]-37,eye[1]+24);
-  const plane=point(PLANE.position[0],PLANE.position[2]);ctx.fillStyle='#dcc899';ctx.fillRect(plane[0]-6,plane[1]-3,12,6);ctx.fillText('WAYFARER',plane[0]+10,plane[1]-5);
+  const plane=point(PLANE.position[0],PLANE.position[2]);ctx.fillStyle='#dcc899';ctx.fillRect(plane[0]-6,plane[1]-3,12,6);ctx.fillText('WAYFARER',plane[0]+10,plane[1]+23);
   const p=point(position.x,position.z);ctx.fillStyle='#f0edb4';ctx.beginPath();ctx.arc(...p,7,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#f0edb455';ctx.beginPath();ctx.arc(...p,15,0,Math.PI*2);ctx.stroke();
   const camp=point(0,153);ctx.font='12px sans-serif';ctx.fillText('FIELD STATION',camp[0]+16,camp[1]);
 }
@@ -250,7 +256,7 @@ function step(dt){
   health=clamp(health-hazardDamage(region,state.owned,dt)+(position.y>-.5?dt*9:0),0,100);
   if(health<=0){returnCamp();toast('Exposure triggered your safety beacon. Fit the matching protection before returning. Discoveries preserved.');}
   if(position.y<-.8){
-    oxygen-=dt*(boosting?1.35:.65)*(state.owned.includes('rebreather')?.5:1);
+    oxygen-=oxygenUse(state.owned,-position.y,boosting,dt);
     if(oxygen<=0){returnCamp();toast('Your safety beacon brought you back to camp. Discoveries preserved.');}
   }else oxygen=clamp(oxygen+dt*18,0,100);
   camera.position.copy(position);
@@ -309,7 +315,7 @@ graphics.assetsReady.then(()=>{
   else if(graphics.textureStatus.failed.length)toast('Some surface textures could not load. Procedural materials remain available.');
 });
 // Read-only diagnostics support real-browser verification without changing expedition behavior.
-window.stillwater={get diagnostics(){return {mode,paused,position:position.toArray(),region:region.id,oxygen,health,credits:state.credits,owned:[...state.owned],depthRating:depthSuit(state.owned).maxDepth,collected:[...state.collected],inventory:[...state.inventory],opened:[...state.opened],parts:[...state.parts],mechanisms:[...state.mechanisms],unlocks:[...state.unlocks],missions:[...state.missions],missionPoints:missionPoints(state),sturgeon:graphics.features.sturgeon.position.toArray(),webgl:renderer.capabilities.isWebGL2?2:1,streaming:graphics.features.streaming,terrainChunks:graphics.terrain.children.length,visibleTerrainChunks:graphics.terrain.children.filter(c=>c.visible).length,hour,murk,lamp,models:graphics.modelStatus,textures:graphics.textureStatus,quality:graphics.lowQuality?'low':'high',detail:graphics.details.stats,triangles:renderer.info.render.triangles,drawCalls:renderer.info.render.calls,light:lightAt(...camera.position.toArray(),1)};}};
+window.stillwater={get diagnostics(){return {mode,paused,position:position.toArray(),region:region.id,oxygen,tankLiters:oxygenTank(state.owned).liters,health,credits:state.credits,owned:[...state.owned],depthRating:depthSuit(state.owned).maxDepth,collected:[...state.collected],inventory:[...state.inventory],opened:[...state.opened],parts:[...state.parts],mechanisms:[...state.mechanisms],unlocks:[...state.unlocks],missions:[...state.missions],missionPoints:missionPoints(state),sturgeon:graphics.features.sturgeon.position.toArray(),webgl:renderer.capabilities.isWebGL2?2:1,streaming:graphics.features.streaming,terrainChunks:graphics.terrain.children.length,visibleTerrainChunks:graphics.terrain.children.filter(c=>c.visible).length,hour,murk,lamp,models:graphics.modelStatus,textures:graphics.textureStatus,quality:graphics.lowQuality?'low':'high',detail:graphics.details.stats,triangles:renderer.info.render.triangles,drawCalls:renderer.info.render.calls,light:lightAt(...camera.position.toArray(),1)};}};
 if(import.meta.env.DEV && new URLSearchParams(location.search).has('test')){
   window.stillwater.test={setPosition(p){position.set(...p);camera.position.copy(position);},setCredits(n){state.credits=n;},resume(){paused=false;$('pause').hidden=true;},setLook(y,p){yaw=y;pitch=p;},getRelics(){return relicData.filter(r=>!state.collected.includes(r.id));}};
 }

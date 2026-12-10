@@ -1,5 +1,6 @@
-import { AZURE_EYE, MAZE, MAZES, PUZZLE_GATES, REGIONS, solidDensity, groundedPosition, SANCTUARY, planePoint, makeRelics, regionAt } from './world-data.js';
+import { AZURE_EYE, MAZE, MAZES, PUZZLE_GATES, REGIONS, solidDensity, groundedPosition, floorHeight, SANCTUARY, planePoint, makeRelics, regionAt } from './world-data.js';
 import { MECHANISMS, PART_TYPES } from './relic-data.js';
+const site=id=>REGIONS.find(r=>r.id===id).target;
 
 export const ITEMS = [
   { id: 'crank', name: 'Rusted crank', description: 'A square spindle. The drowned sluice has the matching socket.' },
@@ -10,32 +11,33 @@ export const ITEMS = [
   ...MECHANISMS.map(m=>({id:m.item,name:m.name,description:m.description})),
 ];
 export const HOTSPOTS = [
-  { id: 'sluice-wheel', name: 'Old sluice mechanism', position: [-210,-45,-233.5], item: 'crank', unlock: 'sluice-open',
+  { id: 'sluice-wheel', name: 'Old sluice mechanism', position: PUZZLE_GATES[0].position.map((v,i)=>v-(i===0?5:0)), item: 'crank', unlock: 'sluice-open',
     description: 'The sluice bars the labyrinth entrance. Its square drive spindle is missing.',
     success: 'The crank turns. The sluice slides open; the labyrinth can be entered.' },
-  { id: 'temple-socket', name: 'Temple sun socket', position: [79,SANCTUARY.floorY+1.4,-171], item: 'sun-disc', unlock: 'temple-open',
+  { id: 'temple-socket', name: 'Temple sun socket', position: [SANCTUARY.center[0]-11,SANCTUARY.floorY+1.4,SANCTUARY.center[1]-15], item: 'sun-disc', unlock: 'temple-open',
     description: 'A circular bronze recess. A sun symbol matches the standing stones.',
     success: 'The sun-disc seats in the socket. The temple reliquary and Underlake gate open.' },
-  { id: 'survey-beacon', name: 'Broken survey beacon', position: [205,-30,45], item: 'lens', unlock: 'beacon-repaired',
+  { id: 'survey-beacon', name: 'Broken survey beacon', position: [...site('radiation')], item: 'lens', unlock: 'beacon-repaired',
     description: 'A broken optical housing. Without a survey lens the final signal cannot be recovered.',
     success: 'The lens focuses the beacon. A survey recording confirms that the contamination came from the works.' },
-  { id: 'regulator', name: 'Thermal regulator', position: [190,-52,-145], item: 'crystal', unlock: 'vent-stabilized',
+  { id: 'regulator', name: 'Thermal regulator', position: [...site('thermal')], item: 'crystal', unlock: 'vent-stabilized',
     description: 'The heat sink is fractured. A frost crystal could stabilize it and release the vent cache.',
     success: 'The cold crystal steadies the regulator. The vent cache unlocks; the surrounding water remains dangerously hot.' },
   {id:'plane-console',name:'Wayfarer navigation console',position:planePoint(0,.5,-6),item:'course-computer',unlock:'plane-decoded',
     description:'Its locked chart case needs the ten-part mechanical course computer scattered around the aircraft.',
     success:'The rebuilt course computer decodes the route. The pilot chart case opens: Vale used the plane to survey the spring.'},
 ];
+for(const h of HOTSPOTS)if(h.id==='survey-beacon'||h.id==='regulator')h.position[1]=floorHeight(h.position[0],h.position[2])+(h.id==='survey-beacon'?3:1.4);
 export const CHESTS = [
   { id: 'starter', name: 'Lost equipment chest', position: [20,-10,98], credits: 5, item: 'crank' },
   { id: 'eye', name: 'Azure Eye survey chest', position: [AZURE_EYE.center[0]+2,-25,AZURE_EYE.center[2]-2], credits: 6 },
-  { id: 'circle', name: 'Standing-stone offering', position: [-185,-24,8], credits: 8, item: 'sun-disc' },
-  { id: 'temple', name: 'Temple reliquary', position: [90,SANCTUARY.floorY+1.4,-171], credits: 10, item: 'lens', requires: 'temple-open' },
-  { id: 'frost', name: 'Frozen survey cache', position: [-205,-39,-130], credits: 8, item: 'crystal' },
-  { id: 'vent', name: 'Thermal survey cache', position: [195,-53,-145], credits: 12, requires: 'vent-stabilized' },
-  { id: 'works', name: 'Works payroll chest', position: [214,-32,45], credits: 9 },
+  { id: 'circle', name: 'Standing-stone offering', position: [...site('stone')], credits: 8, item: 'sun-disc' },
+  { id: 'temple', name: 'Temple reliquary', position: [SANCTUARY.center[0],SANCTUARY.floorY+1.4,SANCTUARY.center[1]-15], credits: 10, item: 'lens', requires: 'temple-open' },
+  { id: 'frost', name: 'Frozen survey cache', position: [...site('frozen')], credits: 8, item: 'crystal' },
+  { id: 'vent', name: 'Thermal survey cache', position: site('thermal').map((v,i)=>v+(i===0?5:0)), credits: 12, requires: 'vent-stabilized' },
+  { id: 'works', name: 'Works payroll chest', position: site('radiation').map((v,i)=>v+(i===0?9:0)), credits: 9 },
   { id: 'maze', name: 'Labyrinth navigator chest', position: MAZE.point(MAZE.width*MAZE.height-1), credits: 14 },
-  { id: 'underlake', name: 'Final expedition chest', position: [118,-61,-243], credits: 18, item: 'field-log' },
+  { id: 'underlake', name: 'Final expedition chest', position: site('caverns').map((v,i)=>v+[18,-6,-8][i]), credits: 18, item: 'field-log' },
   { id: 'vault', name: 'Spiral Vault chest', position: MAZES[1].point(24), credits: 12 },
   {id:'plane',name:'Wayfarer pilot chart case',position:planePoint(0,.5,-2),credits:12,requires:'plane-decoded'},
 ];
@@ -93,7 +95,7 @@ export function makeMechanismParts() {
     const region=sites[s][Math.floor(i/(10/sites[s].length))];
     let position;
     if(s===0)position=groundedPosition(8+Math.sin(i*.65)*5,119-i*3,-2);
-    else if(region==='greek')position=[90+(i-7)*6,SANCTUARY.floorY+1.4,-142];
+    else if(region==='greek')position=[SANCTUARY.center[0]+(i-7)*6,SANCTUARY.floorY+1.4,SANCTUARY.center[1]+14];
     else if(region==='plane'){
       const p=planePoint((i%2?1:-1)*(5+Math.floor(i/2)*1.5),0,-9+Math.floor(i/2)*4.5);
       position=groundedPosition(p[0],p[2],PLANE_START);

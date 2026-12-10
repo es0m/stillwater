@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { rockGeometry, leafGeometry, spongeGeometry, coralGeometry, stalactiteGeometry, mountainGeometry } from './asset-geometry.js';
-import { random, noise, floorHeight, density, CAVES, REGIONS, smooth, nearEye, PUZZLE_GATES, PLANE } from './world-data.js';
+import { random, noise, floorHeight, density, CAVES, REGIONS, smooth, nearEye, PUZZLE_GATES, PLANE, SANCTUARY, LANDMARKS, WORLD_BOTTOM, shorelineRadius } from './world-data.js';
 import { CHESTS, HOTSPOTS, makeMechanismParts } from './expedition.js';
 const mechanismParts=makeMechanismParts();
 
@@ -12,7 +12,7 @@ export function caveSurface(cave, x, z, direction) {
   if (density(x, air, z) > -.3) return null;
   for (let distance = .8; distance < 85; distance += .8) {
     let solid = cave.center[1] + distance * direction;
-    if (solid > 65 || solid < -99) return null;
+    if (solid > 65 || solid < WORLD_BOTTOM) return null;
     if (density(x, solid, z) >= 0) {
       for (let i = 0; i < 9; i++) {
         const mid = (air + solid) / 2;
@@ -28,9 +28,9 @@ export function caveSurface(cave, x, z, direction) {
 export function decorationClearance(x, y, z, relics = [], radius = 2.4) {
   if (CAVES.some(c => (c.id === 'maze' || c.id === 'vault') && Math.abs(x-c.center[0]) < c.radius[0]+4 && Math.abs(z-c.center[2]) < c.radius[2]+4)) return false;
   if (nearEye(x, z, 5)) return false;
-  if(Math.abs(x-90)<24&&Math.abs(z+156)<26)return false;
+  if(Math.abs(x-SANCTUARY.center[0])<24&&Math.abs(z-SANCTUARY.center[1])<26)return false;
   if(Math.hypot(x-PLANE.position[0],z-PLANE.position[2])<28)return false;
-  if(Math.hypot(x+185,z-8)<32)return false;
+  if(Math.hypot(x-LANDMARKS.stone[0],z-LANDMARKS.stone[1])<32)return false;
   if(mechanismParts.some(p=>Math.hypot(x-p.position[0],y-p.position[1],z-p.position[2])<3))return false;
   if ([...CHESTS, ...HOTSPOTS].some(o => Math.hypot(x-o.position[0],y-o.position[1],z-o.position[2]) < 5)) return false;
   if (PUZZLE_GATES.some(g => Math.hypot(x-g.position[0],z-g.position[2]) < 10)) return false;
@@ -88,8 +88,8 @@ export function createEnvironmentDetails(scene, terrain, materials, relics) {
   const treeRng = random(421);
   const evergreen = ['#d2d7b6', '#b6cba3', '#c7d0ac', '#e0d9b8', '#aac297'];
   for (let i = 0; i < 5300; i++) {
-    const x = (treeRng() - .5) * 760, z = (treeRng() - .5) * 760, y = floorHeight(x, z);
-    if (y < 3 || nearEye(x,z,8) || Math.hypot(x, z - 155) < 21 || Math.hypot(x / 305, z / (z > 0 ? 166 : 305)) > 1.35) continue;
+    const x = (treeRng() - .5) * 960, z = (treeRng() - .5) * 960, y = floorHeight(x, z);
+    if (y < 3 || nearEye(x,z,8) || Math.hypot(x, z - 155) < 21 || shorelineRadius(x,z) > 1.35) continue;
     const height = 8 + treeRng() * 14, phase = treeRng() * TAU;
     add('trunks', [x, y + height * .48, z], [.38 + height * .013, height * .96, .38 + height * .013]);
     for (let root = 0; root < 4; root++) {

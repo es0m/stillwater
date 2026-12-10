@@ -1,16 +1,30 @@
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { random, noise } from './world-data.js';
+import { random, noise, fbm, smooth } from './world-data.js';
 
 const TAU = Math.PI * 2;
+
+function cellularEdge(x,y,z,seed){
+  const ix=Math.floor(x),iy=Math.floor(y),iz=Math.floor(z);
+  let first=Infinity,second=Infinity;
+  for(let dz=-1;dz<=1;dz++)for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){
+    let h=Math.imul(ix+dx,374761393)^Math.imul(iy+dy,668265263)^Math.imul(iz+dz,1442695041)^Math.floor(seed*997);
+    h=Math.imul(h^h>>>13,1274126177);h^=h>>>16;
+    const distance=(ix+dx+.125+(h&1023)/1364-x)**2+(iy+dy+.125+(h>>>10&1023)/1364-y)**2+(iz+dz+.125+(h>>>20&1023)/1364-z)**2;
+    if(distance<first){second=first;first=distance;}else if(distance<second)second=distance;
+  }
+  return Math.sqrt(second)-Math.sqrt(first);
+}
 
 export function erodedBlockGeometry(seed=1,segments=12){
   const geometry=new THREE.BoxGeometry(1,1,1,segments,segments*2,segments),p=geometry.attributes.position;
   for(let i=0;i<p.count;i++){
     const x=p.getX(i),y=p.getY(i),z=p.getZ(i);
-    const grain=noise(x*13+y*7+seed,z*13-y*3),broad=noise(x*3+seed,z*3+y*2);
+    const warp=fbm(x*3+seed,z*3+y*2,3)-.5;
+    const grain=noise(x*13+y*7+seed,z*13-y*3),broad=fbm(x*3+seed+warp,z*3+y*2,3);
+    const crack=(1-smooth(.015,.085,cellularEdge(x*3+warp,y*2.5,z*3-warp,seed)))*.028;
     const corner=Math.pow(Math.min(1,Math.hypot(x,z)/.7071),6);
-    const erosion=.015+grain*.035+corner*(.04+broad*.07);
+    const erosion=.015+grain*.035+corner*(.04+broad*.07)+crack;
     const inset=1-erosion;
     // Keep bearing planes flat so stacked lintels and their supports still meet.
     const dy=Math.abs(y)>.4999?0:(grain-.5)*.025*Math.cos(y*Math.PI);
@@ -84,9 +98,12 @@ export function rockGeometry(seed = 1, detail = 4) {
   const positions = geometry.attributes.position;
   for (let i = 0; i < positions.count; i++) {
     const x = positions.getX(i), y = positions.getY(i), z = positions.getZ(i);
-    const broad = noise(x * 2.3 + seed, z * 2.3 + y * 1.7);
-    const grain = noise(x * 8 + y * 3 + seed, z * 8 - y * 4);
-    const radius = .83 + broad * .32 + grain * .075;
+    const warp=fbm(x*2+seed,z*2+y*.8,3)-.5,qx=x+warp*.18,qz=z-warp*.13;
+    const broad = fbm(qx * 2.3 + seed, qz * 2.3 + y * 1.7,4);
+    const grain = noise(qx * 8 + y * 3 + seed, qz * 8 - y * 4);
+    const fracture=1-smooth(.015,.09,cellularEdge(qx*2.7,y*2.7,qz*2.7,seed));
+    const bed=Math.sin(y*12+warp*5)*.012;
+    const radius = .82 + broad * .32 + grain * .045 - fracture*.055 + bed;
     positions.setXYZ(i, x * radius, y * radius * .84, z * radius);
   }
   geometry.computeVertexNormals();
@@ -127,7 +144,7 @@ export function spongeGeometry(tubes = false, seed = 1) {
       [1, .84], [.97, .97], [.91, 1], [.79, .98], [.73, .9],
       [.57, .58], [.36, .34], [.01, .3],
     ].map(([r, y]) => new THREE.Vector2(r * radius, y * height));
-    const geometry = new THREE.LatheGeometry(profile, 24);
+    const geometry = new THREE.LatheGeometry(profile, 40);
     const positions = geometry.attributes.position, colors = [];
     const angle = rng() * TAU, offset = tubes ? .16 + rng() * .28 : 0;
     for (let j = 0; j < positions.count; j++) {
@@ -197,7 +214,7 @@ export function stalactiteGeometry(seed = 1) {
 export function mountainGeometry() {
   const segments = 320, rings = 10, positions = [], indices = [], colors = [];
   for (let j = 0; j <= rings; j++) for (let i = 0; i <= segments; i++) {
-    const a = i / segments * TAU, t = j / rings, r = 390 + t * 320;
+    const a = i / segments * TAU, t = j / rings, r = 500 + t * 320;
     const ridge = Math.pow(Math.sin(t * Math.PI), .9);
     const n = noise(Math.cos(a) * 5 + 13, Math.sin(a) * 5 + 8);
     const detail = noise(Math.cos(a) * 16 + t * 3, Math.sin(a) * 16 + t * 4);

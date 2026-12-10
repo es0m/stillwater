@@ -4,6 +4,96 @@ An original, playable browser-first lake-diving prototype. Inspired by the
 exploration loop of Scuba Diving at Quill Lake and the procedural techniques of
 [Abyssal Garden](https://github.com/Noniv/abyssal-garden).
 
+![Stillwater Field Station: timber cabin, dock, researcher, diving suits and oxygen tank rigs](docs/screenshots/field-station.jpg)
+
+## Screenshots
+
+Actual WebGL 1 captures at High detail, with the HUD hidden. Daylight views use
+11:30 lighting and 10% suspended silt; sealed caves retain their darkness and
+the diver's lamp supplies local illumination. No image retouching.
+
+<details open>
+<summary><strong>Surface landmarks, shallows and wrecks</strong></summary>
+
+**Azure Eye**: the Gozo-inspired limestone pool and its submerged swim-through.
+
+<p>
+  <img src="docs/screenshots/azure-eye.jpg" width="49%" alt="Azure Eye limestone rim, entry steps and pool viewed from above">
+  <img src="docs/screenshots/azure-eye-arch.jpg" width="49%" alt="Underwater passage through the limestone arch beneath Azure Eye">
+</p>
+
+**Sunwash Shallows** and **the Kelp Wilds**.
+
+<p>
+  <img src="docs/screenshots/sunwash-shallows.jpg" width="49%" alt="Sunlit shallow lakebed with plants and recoverable artifacts">
+  <img src="docs/screenshots/kelp-wilds.jpg" width="49%" alt="Dense procedural kelp growing from the deeper lakebed">
+</p>
+
+**The wooden wreck** and **the Wayfarer** survey aircraft.
+
+<p>
+  <img src="docs/screenshots/wooden-wreck.jpg" width="49%" alt="Breached wooden shipwreck with exposed ribs and planking">
+  <img src="docs/screenshots/wayfarer.jpg" width="49%" alt="Sunken twin-engine survey aircraft with wings, cockpit and exposed fuselage">
+</p>
+
+**Night at the field station** (00:30).
+
+<img src="docs/screenshots/night-at-camp.jpg" width="100%" alt="Field station and equipment dock after midnight, illuminated by camp lights">
+
+</details>
+
+<details>
+<summary><strong>Ancient sites and hazardous basins</strong></summary>
+
+**The First Circle** and **the Marble Sanctuary**.
+
+<p>
+  <img src="docs/screenshots/first-circle.jpg" width="49%" alt="Prehistoric standing stones with paired uprights and level lintels">
+  <img src="docs/screenshots/marble-sanctuary.jpg" width="49%" alt="Flooded Greek sanctuary with fluted columns, relics and a reliquary">
+</p>
+
+**Ember Rift** and **Frostmere Basin**.
+
+<p>
+  <img src="docs/screenshots/ember-rift.jpg" width="49%" alt="Deep hot-vent chimneys releasing plumes into the murky water">
+  <img src="docs/screenshots/frostmere-basin.jpg" width="49%" alt="Blue ice crystals surrounding a frozen survey cache and artifacts">
+</p>
+
+**The Silent Works** and **the Sunken Archive**.
+
+<p>
+  <img src="docs/screenshots/silent-works.jpg" width="49%" alt="Contaminated industrial platform, storage tanks and survey equipment">
+  <img src="docs/screenshots/sunken-archive.jpg" width="49%" alt="Submerged archive ruins illuminated by the diver's lamp">
+</p>
+
+</details>
+
+<details>
+<summary><strong>Skylit caves, sealed chambers and mazes</strong></summary>
+
+**The Cathedral** and **Lightless Hollow**.
+
+<p>
+  <img src="docs/screenshots/cathedral.jpg" width="49%" alt="Sunlight enters the Cathedral through an actual opening above its stalactites">
+  <img src="docs/screenshots/lightless-hollow.jpg" width="49%" alt="Lamp-lit floor and bioluminescent life inside the sealed Lightless Hollow">
+</p>
+
+**The Drowned Labyrinth** and **the Spiral Vault**.
+
+<p>
+  <img src="docs/screenshots/drowned-labyrinth.jpg" width="49%" alt="Narrow navigable passage between tall stone walls in the Drowned Labyrinth">
+  <img src="docs/screenshots/spiral-vault.jpg" width="49%" alt="Lamp-lit branching stone corridors in the deep Spiral Vault">
+</p>
+
+**The Underlake**: deep cave floor, bioluminescent growth and expedition finds.
+
+<img src="docs/screenshots/underlake.jpg" width="100%" alt="Large dark Underlake chamber with glowing growth, stalagmites and lamp-lit archaeological finds">
+
+</details>
+
+Regenerate all 19 views with `npm run screenshots` after installing dependencies.
+The capture script starts and closes its own temporary server and browser.
+
 ## Run
 
 Requires Node.js 20.19+ or 22.12+ and a browser with WebGL 1 or 2.
@@ -32,16 +122,29 @@ Spend credits in **Equipment** to open deeper regions:
 1. Current fins (3 credits): Kelp Wilds.
 2. Reef survey suit (4): raises the starter suit's 18 m limit to 35 m.
 3. Rebreather (5): sunlit Cathedral cave and twice the air.
-4. Reinforced deep suit (8): 55 m, including the sanctuary floor.
+4. Reinforced deep suit (8): 85 m, including the remote sanctuary floor.
 5. Cave lamp (7): Lightless Hollow, an enclosed cave with glowing life.
-6. Abyssal exosuit (9): 95 m, including the Sunken Archive. Recover an archive relic to complete the
+6. Abyssal exosuit (9): 145 m, including the deepest northern chambers. Recover an archive relic to complete the
    original archive expedition; keep exploring the expanded valley.
 
 The best owned suit is equipped automatically. Actual descent is limited by its
 rating; ascending and moving laterally remain possible. Hazard protection is
 separate. Existing pressure-suit saves retain their deepest access.
 
+Oxygen tanks are a separate progression: the starter 8 L bottle upgrades to a
+**12 L reef tank (4 credits), twin 12 L / 24 L rig (9), and twin 18 L / 36 L
+expedition rig (16)**. The largest owned rig equips automatically and persists.
+The HUD shows capacity and estimated reserve at the current depth, without
+boosting. Pressure and boosting consume gas faster; the rebreather independently
+halves usage. Upgrading underwater preserves remaining gas, not its percentage;
+surface to refill. Distinct cylinder rigs are displayed beside the field station.
+
 The larger lake now has **13 regions, 132 relics, 80 mechanism fragments and 11 chests**.
+Its asymmetric, domain-warped shoreline spans western basins and an eastern
+rift, with broad sloping channels into each remote region. The Greek sanctuary
+is around 80 m deep, the hot rift reaches 124 m, and the northern cave system
+approaches 140 m. Landmarks, treasure, collision, map and cave dressing share
+the relocated anchors; the original starter loop and Azure Eye remain nearby.
 Prehistoric standing stones and a Greek sanctuary hold objects for an
 inventory-driven expedition. Visit **Azure Eye** on the western shore: a
 limestone pool with entry steps, a 28-meter open shaft and an eastward
@@ -133,6 +236,12 @@ location, credits, oxygen, discoveries or equipment.
   transitions and triplanar silt/limestone blending by surface slope, retaining
   above-water grass colors. Generated image surfaces are layered with seeded
   variation and derivative micro-relief, without stretched cliff-wall UVs.
+- Original multi-octave domain warping shapes rock masses and breaks up texture
+  repetition. Cellular nearest/second-nearest feature distances cut fracture
+  grooves into boulders and eroded masonry, while keeping bearing planes flat.
+  Layered mineral beds, surface-oriented underwater growth and distance-filtered
+  fine relief add material detail without distant sparkle. Leaves have a small
+  directional-light transmission term, not a nighttime emissive glow.
 - Independent seeded detail systems: around 75,000 folded, ribbed kelp leaves
   on curved stalks, needle-covered tree boughs, ground-cover blades, eroded
   boulders, gravel and pebbles. Spatial instancing and distance culling keep
@@ -179,7 +288,33 @@ small-growth instances to one third, shortens detail draw distance and uses a
 Touch devices and WebGL 1 contexts start on Low. Change quality in the
 environment panel (P).
 
-### Regenerating material files
+Procedural technique references:
+[Abyssal Garden's source](https://github.com/Noniv/abyssal-garden),
+[Inigo Quilez's domain-warping article](https://iquilezles.org/articles/warp/)
+and [Shadertoy](https://www.shadertoy.com/) look-development examples. These
+are independently implemented techniques, not copied Shadertoy shader code.
+
+## Multiplayer direction (not implemented)
+
+Start with private invite-only **2-4 player co-op**, using an authoritative
+Node/Colyseus WebSocket server alongside the static client. Extract movement,
+survival and progression from the rendering loop into shared simulation rules:
+the server runs at 20 Hz and validates inputs, collision, depth, gas, inventory,
+reach and rewards. Clients generate the same seeded terrain locally, predict
+their own movement and interpolate remote diver snapshots; meshes and foliage
+do not travel over the network. Menus cannot pause a shared expedition.
+
+Share campaign tools, gate unlocks, mechanism projects and story milestones;
+keep gear, credits and once-per-player treasure claims personal. Persist
+campaign/player records with transactional, idempotent reward claims and secret
+reconnect tokens. The first playable slice should be two divers joining one room,
+moving/rescuing, and sharing the starter-chest/crank/sluice chain across reconnects.
+Then add isolated, explicitly opt-in PvP events: survey races, salvage scoring
+or nonlethal tagging with equalized kits and a safe camp. No surprise friendly
+fire, permanent gear loss or stolen campaign quest objects. Concurrent-claim
+tests and two-browser sync/reconnect tests are prerequisites for shipping it.
+
+## Regenerating material files
 
 The ready-to-use textures are already bundled. To reprocess Image Intelligence
 outputs, run the following with the original and refined output folders:

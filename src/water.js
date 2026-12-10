@@ -25,7 +25,7 @@ export function createWater(renderer, camera, timeUniform, surfaceTexture) {
     uInverseProjection: { value: camera.projectionMatrixInverse },
     uEyeCenter: { value: new THREE.Vector2(AZURE_EYE.center[0], AZURE_EYE.center[2]) },
   };
-  const geometry = new THREE.PlaneGeometry(760, 700, 160, 150);
+  const geometry = new THREE.PlaneGeometry(980, 980, 160, 160);
   geometry.rotateX(-Math.PI / 2);
   const material = new THREE.ShaderMaterial({
     side: THREE.DoubleSide, depthWrite: false, uniforms, defines: packedDepth ? { PACKED_DEPTH: 1 } : {},

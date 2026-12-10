@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { rockGeometry, spongeGeometry, coralGeometry, erodedBlockGeometry, airfoilGeometry, airfoilPoint } from './asset-geometry.js';
-import { AZURE_EYE, PUZZLE_GATES, floorHeight, eyeProfile, random, standingStoneLayout, SANCTUARY, SANCTUARY_STEPS, PLANE, DIVING_SUITS, EQUIPMENT, makeRelics } from './world-data.js';
+import { AZURE_EYE, PUZZLE_GATES, floorHeight, eyeProfile, random, fbm, standingStoneLayout, SANCTUARY, SANCTUARY_STEPS, PLANE, DIVING_SUITS, EQUIPMENT, OXYGEN_TANKS, LANDMARKS, makeRelics } from './world-data.js';
 import { CHESTS, HOTSPOTS, STURGEON, makeMechanismParts } from './expedition.js';
 import { MECHANISMS } from './relic-data.js';
 import { createPartModel, createRestoredMechanism } from './treasure-models.js';
@@ -77,21 +77,21 @@ export function createWorldProps(scene, m) {
     add(eye,spongeGeometry(i%2===0,17),m.sponge,[x,y,z],[.45,.7,.45],[0,angle,0]);
   }
 
-  const stone=area([-185,0,8],60),standing=standingStoneLayout(),dressedRock=rubble.clone();
+  const [stoneX,stoneZ]=LANDMARKS.stone,stone=area([stoneX,0,stoneZ],60),standing=standingStoneLayout(),dressedRock=rubble.clone();
   dressedRock.computeBoundingBox();
   const rockSize=dressedRock.boundingBox.getSize(new THREE.Vector3()),rockCenter=dressedRock.boundingBox.getCenter(new THREE.Vector3());
   dressedRock.translate(-rockCenter.x,-rockCenter.y,-rockCenter.z).scale(1/rockSize.x,1/rockSize.y,1/rockSize.z);
   for(const block of[...standing.uprights,...standing.lintels]){
-    const p=[block.position[0]+185,block.position[1],block.position[2]-8];
+    const p=[block.position[0]-stoneX,block.position[1],block.position[2]-stoneZ];
     add(stone,erodedBlockGeometry(29+block.position[0]*.37+block.position[2]*.73),limestone,p,block.size,[0,block.yaw,0]);
     add(stone,boxGeo,limestone,p,block.size,[0,block.yaw,0],true);
   }
   for(let i=0;i<36;i++){
-    const a=i/36*TAU,x=Math.cos(a)*7,z=Math.sin(a)*7; add(stone,dressedRock,limestone,[x,floorHeight(x-185,z+8)+.2,z],[1.1,.6,1.2]);
+    const a=i/36*TAU,x=Math.cos(a)*7,z=Math.sin(a)*7; add(stone,dressedRock,limestone,[x,floorHeight(x+stoneX,z+stoneZ)+.2,z],[1.1,.6,1.2]);
   }
-  sign(stone,'THE FIRST CIRCLE\nFOLLOW THE SUN',[0,floorHeight(-185,31)+3,23]);
+  sign(stone,'THE FIRST CIRCLE\nFOLLOW THE SUN',[0,floorHeight(stoneX,stoneZ+23)+3,23]);
 
-  const greek=area([90,SANCTUARY.floorY-2.15,-156],46);
+  const greek=area([SANCTUARY.center[0],SANCTUARY.floorY-2.15,SANCTUARY.center[1]],46);
   const foundationTop=SANCTUARY.floorY-2.5,foundationHeight=foundationTop-SANCTUARY.bottomY;
   box(greek,[0,(foundationTop+SANCTUARY.bottomY)/2-greek.root.position.y,0],[44,foundationHeight,48],marble);
   box(greek,[0,(SANCTUARY.floorY+SANCTUARY.bottomY)/2-greek.root.position.y,0],[44,SANCTUARY.floorY-SANCTUARY.bottomY,48],marble,true);
@@ -199,25 +199,26 @@ export function createWorldProps(scene, m) {
   add(plane,new THREE.CylinderGeometry(1.7,1.7,23,12),aircraft,[0,0,1],[1,1,1],[Math.PI/2,0,0],true);
   box(plane,[0,-.25,1],[29,.3,5],aircraft,true);box(plane,[0,1.7,11.8],[.2,3.8,2.4],aircraft,true);
 
-  const vents=area([190,-65,-145],42);
-  const ventProfile=[[0,0],[3,0],[2.4,2],[1.7,6],[1.4,9],[1.2,10],[.8,10],[.7,8]].map(p=>new THREE.Vector2(...p));
+  const [ventX,ventZ]=LANDMARKS.thermal,vents=area([ventX,floorHeight(ventX,ventZ),ventZ],55);
+  const ventMouths=[],ventProfile=[[0,0],[3,0],[2.4,2],[1.7,6],[1.4,9],[1.2,10],[.8,10],[.7,8]].map(p=>new THREE.Vector2(...p));
   for(let i=0;i<12;i++){
     const a=i*2.399,r=7+rng()*22,x=Math.cos(a)*r,z=Math.sin(a)*r,s=.6+rng()*.9;
-    if(reserved(x+190,z-145,4))continue;
+    if(reserved(x+ventX,z+ventZ,4))continue;
     add(vents,new THREE.LatheGeometry(ventProfile,40),basalt,[x,0,z],[s,s,s]);
     add(vents,new THREE.CylinderGeometry(1.4,2.4,10,8),basalt,[x,s*5,z],[s,s,s],[0,0,0],true);
     add(vents,new THREE.TorusGeometry(1.05,.17,10,36),m.brass,[x,s*9.8,z],[s,s,s],[Math.PI/2,0,0]);
+    ventMouths.push([x,s*10,z]);
   }
   sign(vents,'DANGER / HOT VENTS\nHEAT SUIT ADVISED',[0,18,10],'#edb078');
-  const frost=area([-205,floorHeight(-205,-130),-130],42);
+  const [frostX,frostZ]=LANDMARKS.frozen,frost=area([frostX,floorHeight(frostX,frostZ),frostZ],52);
   for(let i=0;i<65;i++){
     const a=rng()*TAU,r=rng()*29,h=3+rng()*14,x=Math.cos(a)*r,z=Math.sin(a)*r;
-    if(reserved(x-205,z-130))continue;
+    if(reserved(x+frostX,z+frostZ))continue;
     add(frost,new THREE.CylinderGeometry(.15,1,h,6,6),ice,[x,h/2,z],[1,1,1],[rng()*.4,a,rng()*.4]);
     if(i%4===0)add(frost,new THREE.ConeGeometry(1,h,6),ice,[x,h/2,z],[1,1,1],[0,0,0],true);
   }
   sign(frost,'FROSTMERE BASIN\nCOLD LINER ADVISED',[0,23,12],'#b3e8ec');
-  const works=area([205,-42,45],42);
+  const [worksX,worksZ]=LANDMARKS.radiation,works=area([worksX,floorHeight(worksX,worksZ),worksZ],52);
   box(works,[0,1,0],[42,1.2,34],rust);
   for(const x of[-12,12]){
     add(works,new THREE.CylinderGeometry(4,4,14,40),rust,[x,8,-4]);
@@ -226,7 +227,7 @@ export function createWorldProps(scene, m) {
   }
   for(let i=0;i<24;i++){
     const x=(rng()-.5)*34,z=(rng()-.5)*28;
-    if(reserved(x+205,z+45))continue;
+    if(reserved(x+worksX,z+worksZ))continue;
     add(works,new THREE.CylinderGeometry(.75,.75,1.8,20),rust,[x,2.1,z],[1,1,1],[0,0,rng()>.5?1.57:0]);
     if(i%3===0)add(works,new THREE.SphereGeometry(.65,12,8),glow,[x,1.3,z],[1,.2,1]);
   }
@@ -313,6 +314,19 @@ export function createWorldProps(scene, m) {
     sign(suitRack,`${suit.maxDepth} m\n${i===0?'SURVEY':i===1?'DEEP':'ABYSSAL'}`,[x,.57,-.72],'#d7dfad',Math.PI);
     suitRack.high.children.at(-1).scale.setScalar(.28);
   }
+  const tankRack=area([5.2,2.6,147],8);
+  for(const [i,tank]of OXYGEN_TANKS.entries()){
+    const x=(i-1)*1.3,paint=m.textured('alloy',tank.color,{metalness:.3,microBump:.006,textureScale:2});
+    box(tankRack,[x,.04,0],[1,.08,.8],m.darkWood);
+    for(let n=0;n<(i?2:1);n++){
+      const bx=x+(i?(n-.5)*.4:0),radius=i===2?.22:.18,height=i===2?1.35:1.15;
+      add(tankRack,new THREE.LatheGeometry([[0,0],[radius*.8,0],[radius,.07],[radius,height-.12],[radius*.75,height],[.055,height+.035]].map(p=>new THREE.Vector2(...p)),32),paint,[bx,.08,0]);
+      add(tankRack,new THREE.CylinderGeometry(.045,.045,.15,16),m.brass,[bx,height+.18,0]);
+      for(const y of[.35,.8])add(tankRack,new THREE.TorusGeometry(radius+.012,.025,8,32),m.ink,[bx,y,0],[1,1,1],[Math.PI/2,0,0]);
+    }
+    sign(tankRack,`${tank.liters} L\n${i===0?'REEF':i===1?'TWIN':'EXPEDITION'}`,[x,.32,-.48],'#d7dfad',Math.PI);
+    tankRack.high.children.at(-1).scale.setScalar(.17);
+  }
 
   const sturgeon=new THREE.LOD(),fishHigh=new THREE.Group(),fishLow=new THREE.Group();
   const skin=m.organic('#7f9490',{roughness:.63}),belly=m.organic('#c1c6a8',{roughness:.7});
@@ -343,11 +357,14 @@ export function createWorldProps(scene, m) {
   fishHigh.add(tail);sturgeon.addLevel(fishHigh,0);sturgeon.addLevel(fishLow,65);scene.add(sturgeon);
   const smokeCount=300,smokePositions=new Float32Array(smokeCount*3);
   const smokeGeometry=new THREE.BufferGeometry().setAttribute('position',new THREE.BufferAttribute(smokePositions,3));
-  const smokeCanvas=document.createElement('canvas');smokeCanvas.width=smokeCanvas.height=64;
-  const smokeContext=smokeCanvas.getContext('2d'),smokeGradient=smokeContext.createRadialGradient(32,32,0,32,32,32);
-  smokeGradient.addColorStop(0,'#ffffff');smokeGradient.addColorStop(.35,'#ffffff88');smokeGradient.addColorStop(1,'#ffffff00');
-  smokeContext.fillStyle=smokeGradient;smokeContext.fillRect(0,0,64,64);
-  const smoke=new THREE.Points(smokeGeometry,new THREE.PointsMaterial({map:new THREE.CanvasTexture(smokeCanvas),color:'#596656',size:2.8,transparent:true,opacity:.22,depthWrite:false}));
+  const smokeCanvas=document.createElement('canvas');smokeCanvas.width=smokeCanvas.height=128;
+  const smokeContext=smokeCanvas.getContext('2d'),smokePixels=smokeContext.createImageData(128,128);
+  for(let y=0;y<128;y++)for(let x=0;x<128;x++){
+    const r=Math.hypot((x-63.5)/63.5,(y-63.5)/63.5),n=fbm(x*.075,y*.075,4),i=(x+y*128)*4;
+    smokePixels.data.set([255,255,255,Math.round(Math.max(0,1-r*r)**2*(.35+n*.65)*200)],i);
+  }
+  smokeContext.putImageData(smokePixels,0,0);
+  const smoke=new THREE.Points(smokeGeometry,new THREE.PointsMaterial({map:new THREE.CanvasTexture(smokeCanvas),color:'#596656',size:4.1,transparent:true,opacity:.18,depthWrite:false}));
   scene.add(smoke);
   for(const a of areas){
     flush(a);
@@ -387,13 +404,13 @@ export function createWorldProps(scene, m) {
       sturgeon.position.set(STURGEON.center[0]+Math.cos(time*.065)*STURGEON.radius,STURGEON.center[1]+Math.sin(time*.15),STURGEON.center[2]+Math.sin(time*.065)*STURGEON.radius);
       sturgeon.rotation.y=-time*.065-Math.PI/2;tail.rotation.y=Math.sin(time*1.8)*.19;
       sturgeon.visible=camera.position.distanceToSquared(sturgeon.position)<145**2;sturgeon.update(camera);
-      smoke.visible=submerged&&camera.position.distanceToSquared(new THREE.Vector3(190,-52,-145))<120**2;
+      smoke.visible=submerged&&camera.position.distanceToSquared(vents.root.position)<120**2;
       if(smoke.visible){
         for(let i=0;i<smokeCount;i++){
-          const age=(time*.1+i/smokeCount)%1,a=i*2.399,r=age*3;
-          smokePositions[i*3]=190+Math.cos(a)*r+Math.sin(i)*13;
-          smokePositions[i*3+1]=-56+age*23;
-          smokePositions[i*3+2]=-145+Math.sin(a)*r+Math.cos(i)*13;
+          const age=(time*.07+i*.037)%1,a=i*2.399+age,r=.25+age*4,mouth=ventMouths[i%ventMouths.length];
+          smokePositions[i*3]=ventX+mouth[0]+Math.cos(a)*r+age*3;
+          smokePositions[i*3+1]=vents.root.position.y+mouth[1]+age*23;
+          smokePositions[i*3+2]=ventZ+mouth[2]+Math.sin(a)*r;
         }
         smokeGeometry.attributes.position.needsUpdate=true;
       }

@@ -3,8 +3,8 @@ import { density, floorHeight, noise, smooth, lerp, nearEye, eyeProfile } from '
 
 // Surface nets: one averaged edge-crossing per mixed voxel, joined across shared edges.
 export function buildTerrain() {
-  const nx = 389, ny = 111, nz = 389, step = 2;
-  const ox = -388, oy = -104, oz = -388;
+  const nx = 489, ny = 139, nz = 489, step = 2;
+  const ox = -488, oy = -160, oz = -488;
   const field = new Float32Array(nx * ny * nz);
   const at = (x, y, z) => x + nx * (y + ny * z);
   for (let z = 0; z < nz; z++) for (let x = 0; x < nx; x++) {

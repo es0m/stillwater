@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { random, density, CAVES, REGIONS, EQUIPMENT, SHOP_EQUIPMENT, PUZZLE_GATES, makeRelics, canEnter, purchase, swimStep, regionAt, lightAt, depthSuit, solidDensity, supportBelow, walkingFloor, STATION_STEPS, SANCTUARY, standingStoneLayout, PLANE } from '../src/world-data.js';
+import { random, density, CAVES, REGIONS, EQUIPMENT, SHOP_EQUIPMENT, OXYGEN_TANKS, PUZZLE_GATES, makeRelics, canEnter, purchase, swimStep, regionAt, lightAt, depthSuit, oxygenTank, oxygenUse, solidDensity, supportBelow, walkingFloor, STATION_STEPS, SANCTUARY, standingStoneLayout, PLANE, MAZES } from '../src/world-data.js';
 
 test('seeded procedural content is reproducible',()=>{
   const a=random(18),b=random(18),c=random(19);
@@ -65,8 +65,8 @@ test('swim collision enforces region gates',()=>{
 });
 test('depth-rated suits stop descent but allow ascent and lateral escape',()=>{
   const gear=EQUIPMENT.map(e=>e.id).filter(id=>id!=='suit');
-  for(const [owned,limit]of[[gear,18],[[...gear,'survey-suit'],35],[[...gear,'survey-suit','deep-suit'],55]]){
-    const x=limit===18?-94:92,z=limit===18?-9:-66;
+  for(const [owned,limit]of[[gear,18],[[...gear,'survey-suit'],35],[[...gear,'survey-suit','deep-suit'],85]]){
+    const x=limit===18?-94:limit===85?MAZES[0].point(0)[0]:92,z=limit===18?-9:limit===85?MAZES[0].point(0)[2]:-66;
     const start=[x, -limit+1, z],end=swimStep(start,[0,-8,0],owned);
     assert.ok(end[1]>=-limit&&end[1]<-limit+.5,`${limit} m limit: ${end}`);
     const deeper=[x,-limit-2,z];
@@ -74,8 +74,24 @@ test('depth-rated suits stop descent but allow ascent and lateral escape',()=>{
     assert.ok(swimStep(deeper,[1,0,0],owned)[0]>deeper[0]);
   }
   const all=EQUIPMENT.map(e=>e.id);
-  assert.equal(depthSuit(all).maxDepth,95,'legacy pressure-suit ownership retains lakebed access');
-  assert.ok(swimStep([100,-75,-235],[0,-4,0],all)[1]<-78);
+  assert.equal(depthSuit(all).maxDepth,145,'legacy pressure-suit ownership retains lakebed access');
+  assert.ok(swimStep(CAVES[3].center,[0,-4,0],all)[1]<-111);
+});
+test('tank upgrades require earned equipment and reduce pressure-dependent gas consumption',()=>{
+  const state={credits:100,owned:[]};
+  assert.equal(purchase(state,'tank-reef'),false);
+  state.owned.push('fins');assert.equal(purchase(state,'tank-reef'),true);
+  assert.equal(purchase(state,'tank-twin'),false);
+  state.owned.push('rebreather');assert.equal(purchase(state,'tank-twin'),true);
+  assert.equal(purchase(state,'tank-expedition'),false);
+  state.owned.push('deep-suit');assert.equal(purchase(state,'tank-expedition'),true);
+  const base=oxygenUse([],10,false,10);
+  for(const tank of OXYGEN_TANKS)assert.ok(Math.abs(oxygenUse([tank.id],10,false,10)*tank.liters-base*8)<1e-10);
+  assert.equal(oxygenUse([],0,false,10),0);assert.equal(oxygenUse([],40,false,-1),0);
+  assert.ok(oxygenUse([],100,false,10)>base*2);
+  assert.ok(oxygenUse([],100,true,10)>oxygenUse([],100,false,10)*2);
+  assert.equal(oxygenUse(['rebreather'],40,false,10)*2,oxygenUse([],40,false,10));
+  assert.equal(oxygenTank([...state.owned].reverse()).liters,36);
 });
 test('stairs connect the dock to the porch using the same walking and collision supports',()=>{
   assert.equal(walkingFloor(8,154.6),2.6);
