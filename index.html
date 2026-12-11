@@ -7,11 +7,160 @@
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <meta name="description" content="An original, procedural lake-diving expedition. Explore a continuous underwater world, discover relics, and venture deeper.">
   <title>Stillwater / An underwater expedition</title>
+  <style>
+    html,body{margin:0;background:#092d31}
+    body.booting{overflow:hidden}
+    .booting>:not(#loading):not(script){visibility:hidden}
+    body #loading{--load-cream:#edf0d8;--load-lime:#dce7a1;position:fixed;inset:0;z-index:90;box-sizing:border-box;display:grid;grid-template-rows:auto 1fr auto;align-items:stretch;justify-content:stretch;overflow:hidden;padding:38px clamp(24px,6.5vw,110px);color:var(--load-cream);background:radial-gradient(ellipse at 78% 40%,#1d535340,transparent 58%),linear-gradient(145deg,#153f3d,#082a31 65%,#06232c);font:14px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif;transition:opacity .65s ease}
+    #loading *{box-sizing:border-box}
+    #loading [hidden]{display:none!important}
+    #loading:before{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(115deg,transparent 46%,#92c4af06 46.1%,transparent 60%),repeating-linear-gradient(0deg,transparent 0 79px,#a8d1b604 79px 80px);mask-image:linear-gradient(90deg,transparent,#000)}
+    #loading .loading-header,#loading .loading-footer{position:relative;display:flex;align-items:center;justify-content:space-between;gap:24px;z-index:1}
+    #loading .loading-brand{display:flex;align-items:center;gap:13px;font-size:15px;letter-spacing:4px;font-weight:650}
+    #loading .loading-mark{width:37px;height:37px;display:grid;place-items:center;border:1px solid #dce7a18c;border-radius:50%;font:italic 28px Georgia,serif;color:var(--load-lime);letter-spacing:0}
+    #loading .loading-edition,#loading .loading-kicker,#loading .loading-footer{font-size:9px;font-weight:500;letter-spacing:2px;color:#a6c1b6}
+    #loading .loading-edition{text-align:right}
+    #loading .loading-main{position:relative;display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:30px;width:100%;max-width:1280px;margin:auto}
+    #loading .loading-content{position:relative;z-index:2;padding:35px 0}
+    #loading .loading-kicker{display:flex;align-items:center;gap:10px;color:var(--load-lime)}
+    #loading .loading-dot{width:5px;height:5px;background:var(--load-lime);border-radius:50%;box-shadow:0 0 14px #dce7a166;animation:loading-breathe 2.8s ease-in-out infinite}
+    #loading .loading-title{font:400 clamp(50px,5.8vw,88px)/1.04 Georgia,"Times New Roman",serif;letter-spacing:-3px;margin:27px 0 22px}
+    #loading .loading-title em{color:var(--load-lime);font-weight:400}
+    #loading .loading-copy{font-size:14px;line-height:1.9;color:#b1c9bf;max-width:340px;margin:0}
+    #loading .loading-readiness{max-width:390px;margin-top:43px}
+    #loading .loading-status-row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+    #loading #load-status{font:11px/1.7 system-ui,-apple-system,"Segoe UI",sans-serif;color:#d4dfcb;margin:0;min-height:20px}
+    #loading .loading-signal{display:flex;gap:3px;align-items:center;height:15px;flex-shrink:0}
+    #loading .loading-signal i{width:2px;height:6px;background:var(--load-lime);animation:loading-signal 1.1s ease-in-out infinite alternate}
+    #loading .loading-signal i:nth-child(2){height:13px;animation-delay:.2s}
+    #loading .loading-signal i:nth-child(3){height:9px;animation-delay:.4s}
+    #loading .loading-progress{height:2px;overflow:hidden;background:#d7e8d11c;margin:15px 0 19px}
+    #loading .loading-progress:after{content:"";display:block;width:35%;height:100%;background:linear-gradient(90deg,transparent,var(--load-lime),transparent);animation:loading-sweep 2.8s ease-in-out infinite}
+    #loading .loading-steps{display:flex;justify-content:space-between;gap:12px;margin:0;padding:0;list-style:none;color:#789e95;font-size:9px;letter-spacing:1px}
+    #loading .loading-steps li{display:flex;align-items:center;gap:7px}
+    #loading .loading-steps span{display:grid;place-items:center;width:20px;height:20px;border:1px solid #96b4a82b;border-radius:50%;font-size:8px;letter-spacing:0}
+    #loading[data-stage="launch"] [data-step="launch"],#loading[data-stage="world"] [data-step="world"],#loading[data-stage="assets"] [data-step="assets"]{color:var(--load-lime)}
+    #loading[data-stage="launch"] [data-step="launch"] span,#loading[data-stage="world"] [data-step="world"] span,#loading[data-stage="assets"] [data-step="assets"] span{border-color:#dce7a1a1;background:#dce7a10a;box-shadow:0 0 18px #dce7a10c}
+    #loading[data-stage="world"] [data-step="launch"],#loading[data-stage="assets"] [data-step="launch"],#loading[data-stage="assets"] [data-step="world"],#loading[data-stage="ready"] .loading-steps{color:#c3d2bc}
+    #loading .loading-chart{position:relative;width:100%;max-width:600px;margin:0;aspect-ratio:1}
+    #loading .loading-chart svg{width:100%;height:100%;overflow:visible}
+    #loading .loading-orbit{transform-origin:320px 320px;animation:loading-orbit 90s linear infinite}
+    #loading .loading-beacon{animation:loading-breathe 3s ease-in-out infinite}
+    #loading .loading-footer{border-top:1px solid #c9dbc41f;padding-top:21px;font-size:8px;line-height:1.9;letter-spacing:1.5px}
+    #loading .loading-note{max-width:350px;color:#b4c9b9;letter-spacing:.3px;font-size:10px}
+    #loading .loading-note span{display:block;color:#729d92;font-size:8px;letter-spacing:2px;margin-bottom:3px}
+    #loading .loading-facts{text-align:right}
+    #loading .loading-facts strong{font-weight:500;color:var(--load-lime)}
+    #loading .loading-retry{margin-top:20px;padding:10px 20px;border:1px solid #dce7a177;border-radius:3px;background:#dce7a1;color:#163d38;font:600 12px system-ui;cursor:pointer}
+    #loading .loading-retry:focus-visible{outline:2px solid #edf0d8;outline-offset:5px}
+    #loading[data-stage="error"] .loading-progress:after,#loading[data-stage="error"] .loading-signal,#loading[data-stage="ready"] .loading-signal{animation:none;visibility:hidden}
+    #loading[data-stage="ready"] .loading-progress:after{width:100%;animation:none;background:var(--load-lime)}
+    #loading .loading-noscript{max-width:390px;font:12px/1.8 system-ui;color:var(--load-lime);margin:18px 0}
+    @keyframes loading-sweep{from{transform:translateX(-100%)}to{transform:translateX(390%)}}
+    @keyframes loading-breathe{50%{opacity:.35}}
+    @keyframes loading-signal{to{transform:scaleY(.35);opacity:.4}}
+    @keyframes loading-orbit{to{transform:rotate(360deg)}}
+    @media(max-width:740px){
+      body #loading{padding:25px 24px}
+      #loading .loading-brand{font-size:12px;letter-spacing:3px;gap:10px}
+      #loading .loading-edition{font-size:7px;letter-spacing:1.3px;max-width:110px}
+      #loading .loading-main{display:block}
+      #loading .loading-content{padding:50px 0 40px}
+      #loading .loading-title{font-size:clamp(50px,10vw,76px);letter-spacing:-2px;max-width:450px}
+      #loading .loading-copy{max-width:270px;font-size:13px}
+      #loading .loading-chart{position:absolute;width:480px;max-width:none;right:-260px;top:-35px;opacity:.33;pointer-events:none}
+      #loading .loading-readiness{margin-top:36px}
+      #loading .loading-footer{gap:20px;align-items:flex-end}
+      #loading .loading-note{max-width:215px;font-size:9px}
+      #loading .loading-facts{font-size:7px;letter-spacing:1px;max-width:100px}
+    }
+    @media(max-height:650px){
+      body #loading{padding-top:18px;padding-bottom:18px}
+      #loading .loading-content{padding:20px 0}
+      #loading .loading-title{font-size:50px;margin:16px 0}
+      #loading .loading-readiness{margin-top:20px}
+      #loading .loading-footer{padding-top:12px}
+      #loading .loading-chart{max-height:430px}
+    }
+    @media(max-height:500px) and (min-width:741px){
+      body #loading{padding:18px 32px}
+      #loading .loading-footer{display:none}
+      #loading .loading-content{padding:14px 0}
+      #loading .loading-title{font-size:44px;margin:14px 0}
+      #loading .loading-copy{font-size:12px;line-height:1.7}
+    }
+    @media(prefers-reduced-motion:reduce){#loading,#loading *{animation:none!important;transition:none!important}}
+  </style>
 </head>
-<body>
+<body class="booting">
   <canvas id="world" aria-label="Interactive 3D lake exploration"></canvas>
   <div id="vignette"></div>
-  <div id="loading"><span class="brand-mark">S<span>~</span></span><h1>STILLWATER</h1><p id="load-status">Sculpting the lakebed...</p><div class="load-track"><i></i></div></div>
+  <section id="loading" data-stage="launch" aria-labelledby="loading-title">
+    <div class="loading-header">
+      <div class="loading-brand"><span class="loading-mark" aria-hidden="true">S</span> STILLWATER</div>
+      <div class="loading-edition">FIELD EXPEDITION<br>NO. 001 / THE DROWNED VALLEY</div>
+    </div>
+    <div class="loading-main">
+      <div class="loading-content">
+        <div class="loading-kicker"><span class="loading-dot" aria-hidden="true"></span> A WORLD BENEATH THE SURFACE</div>
+        <h1 class="loading-title" id="loading-title">Every depth<br>has a <em>story.</em></h1>
+        <p class="loading-copy">A quiet lake. A missing expedition.<br>Something extraordinary waiting below.</p>
+        <div class="loading-readiness">
+          <div class="loading-status-row">
+            <p id="load-status" role="status" aria-live="polite">Starting your expedition...</p>
+            <span class="loading-signal" aria-hidden="true"><i></i><i></i><i></i></span>
+          </div>
+          <div class="loading-progress" aria-hidden="true"></div>
+          <ol class="loading-steps" aria-label="Expedition preparation stages">
+            <li data-step="launch"><span>01</span> LAUNCH</li>
+            <li data-step="world"><span>02</span> SHAPE THE LAKE</li>
+            <li data-step="assets"><span>03</span> BRING IT TO LIFE</li>
+          </ol>
+          <button class="loading-retry" id="loading-retry" hidden>Try again</button>
+        </div>
+        <noscript><p class="loading-noscript">Enable JavaScript to prepare the lake and begin your expedition.</p></noscript>
+      </div>
+      <figure class="loading-chart" aria-hidden="true">
+        <svg viewBox="0 0 640 640" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <radialGradient id="loading-water"><stop stop-color="#75ac91" stop-opacity=".12"/><stop offset="1" stop-color="#75ac91" stop-opacity="0"/></radialGradient>
+            <linearGradient id="loading-beam" x1="320" y1="310" x2="387" y2="500" gradientUnits="userSpaceOnUse"><stop stop-color="#e2e8ad" stop-opacity=".21"/><stop offset="1" stop-color="#e2e8ad" stop-opacity="0"/></linearGradient>
+          </defs>
+          <circle cx="320" cy="320" r="290" fill="url(#loading-water)"/>
+          <g stroke="#b6d3bc" stroke-opacity=".13">
+            <circle cx="320" cy="320" r="251"/><circle cx="320" cy="320" r="190" stroke-dasharray="2 8"/>
+            <path d="M320 49V591M49 320H591M128 128L512 512M128 512L512 128" stroke-opacity=".06"/>
+            <path d="M320 57V72M320 568V583M57 320H72M568 320H583"/>
+          </g>
+          <g class="loading-orbit" stroke="#dce7a1" stroke-opacity=".35"><circle cx="320" cy="320" r="271" stroke-dasharray="1 23"/><path d="M320 49A271 271 0 0 1 511.6 128.4" stroke-opacity=".65"/></g>
+          <g stroke="#97bba5" stroke-width="1.1">
+            <path d="M178 135C228 94 310 144 353 119S465 121 485 181 555 242 520 310 530 404 469 463 396 475 354 519 268 506 218 481 136 483 118 410 77 342 113 282 109 192 178 135Z" stroke-opacity=".27"/>
+            <path d="M194 164C239 128 304 176 351 148S441 151 457 201 522 253 489 313 504 389 449 436 384 452 348 488 279 477 234 456 167 454 151 394 114 340 145 284 135 214 194 164Z" stroke-opacity=".31"/>
+            <path d="M209 192C252 160 306 208 351 178S419 184 430 224 486 269 459 318 471 377 426 411 375 425 344 456 291 447 249 429 197 426 183 378 149 338 177 287 168 236 209 192Z" stroke-opacity=".35"/>
+            <path d="M227 222C260 194 309 236 350 209S397 214 405 248 450 284 429 324 439 361 403 388 366 397 340 424 300 418 266 402 226 397 215 362 186 332 210 290 200 258 227 222Z" stroke-opacity=".43"/>
+            <path d="M247 250C278 230 310 263 348 240S377 245 381 275 414 300 400 331 407 347 380 366 354 371 334 392 310 387 282 375 257 368 249 345 223 327 242 292 230 275 247 250Z" stroke-opacity=".5"/>
+          </g>
+          <path d="M335 318L435 475 326 488Z" fill="url(#loading-beam)"/>
+          <g transform="translate(311 287) rotate(-17)" stroke="#dce7a1" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="10" cy="3" r="6" fill="#dce7a1" stroke="none"/>
+            <path d="M8 14L3 35 14 49 24 48M4 35L-6 48-17 49M4 18L18 24 29 20"/>
+            <path d="M-1 16L-5 30" stroke-width="6"/><path d="M-18 49L-27 53M24 48L33 52" stroke-width="4"/>
+            <path d="M15 5L22 7" stroke-width="2"/>
+          </g>
+          <g class="loading-beacon" fill="#dce7a1"><circle cx="338" cy="280" r="2" opacity=".6"/><circle cx="344" cy="265" r="1.5" opacity=".4"/><circle cx="340" cy="249" r="1" opacity=".3"/></g>
+          <g fill="#a9c5b2" font-family="system-ui,sans-serif" font-size="9" letter-spacing="2">
+            <text x="320" y="30" text-anchor="middle">N</text><text x="593" y="324">E</text><text x="320" y="614" text-anchor="middle">S</text><text x="29" y="324">W</text>
+            <text x="155" y="137" font-size="8" opacity=".6">18 M</text><text x="436" y="204" font-size="8" opacity=".6">35 M</text><text x="173" y="383" font-size="8" opacity=".7">85 M</text><text x="348" y="432" font-size="8" fill="#dce7a1">145 M</text>
+            <text x="320" y="574" text-anchor="middle" font-size="8" letter-spacing="3" opacity=".65">FOLLOW THE LIGHT</text>
+          </g>
+        </svg>
+      </figure>
+    </div>
+    <div class="loading-footer">
+      <div class="loading-note"><span>BEFORE YOU DESCEND</span>Your suit sets your depth. Your tank sets your time.</div>
+      <div class="loading-facts">ONE CONNECTED LAKE<br><strong>13 REGIONS</strong> / COUNTLESS DISCOVERIES</div>
+    </div>
+  </section>
   <header>
     <a class="wordmark" href="#" id="home"><span class="brand-mark small">S<span>~</span></span>STILLWATER<span class="edition">FIELD EXPEDITION / 001</span></a>
     <nav aria-label="Expedition navigation">
@@ -32,7 +181,7 @@
     <section class="dive-status"><div class="eyebrow">CURRENT LOCATION</div><h2 id="region-name">Sunwash shallows</h2><p id="region-description">The beginning of something deeper.</p><div class="vitals"><div><strong id="depth">0.0</strong><span>METERS DEEP</span></div><div><strong id="oxygen">100<span>%</span></strong><span>OXYGEN</span></div></div><div class="oxygen-track"><i id="oxygen-bar"></i></div><div class="hud-row"><span id="tank-label">8 L / SHORE TANK</span><span id="air-reserve">SURFACE REFILL</span></div><div class="hud-row"><span id="visibility">VISIBILITY 32 M</span><span id="clock">09:00</span></div></section>
     <div id="crosshair"></div>
     <div id="interaction" hidden><kbd>E</kbd><span>Recover relic</span></div>
-    <div class="survival-status"><span>HEALTH <strong id="health">100</strong>%</span><span id="hazard-status">ENVIRONMENT STABLE</span><span><strong id="mission-points">0</strong> MISSION POINTS</span></div>
+    <div class="survival-status"><span>HEALTH <strong id="health">100</strong>%</span><span id="hazard-status">ENVIRONMENT STABLE</span><span><strong id="mission-points">0</strong> MISSION POINTS</span><span><strong id="rebirth-count">0</strong> REBIRTHS</span></div>
     <div class="dive-bottom"><span><kbd>W A S D</kbd> move <kbd>SPACE / C</kbd> depth <kbd>SHIFT</kbd> boost <kbd>F</kbd> lamp</span><button id="objects-button">Objects <kbd>I</kbd></button><button id="missions-button">Missions <kbd>N</kbd></button><button id="equipment-button">Equipment <kbd>B</kbd></button><button id="return-button">Camp <kbd>R</kbd></button></div>
     <div id="inventory"><span class="relic-symbol">&#10023;</span><strong id="relic-count">0</strong><span>RESEARCH CREDITS</span><span class="separator"></span><span id="gear-label">STARTER KIT</span></div>
   </div>
@@ -41,11 +190,26 @@
     <div class="strip-heading"><span>THE LAKE, LAYER BY LAYER / SCROLL TO EXPLORE</span><span>01 &mdash; 13</span></div>
     <div id="region-cards"></div>
   </section>
-  <div id="compass"><span>N</span><i></i><span id="bearing">004&deg;</span></div>
+  <div id="compass" aria-label="Navigation instruments">
+    <div id="compass-dial" role="img" aria-label="North-pointing compass"><i id="north-needle"><span>N</span></i></div>
+    <span id="bearing">000&deg;</span>
+    <div id="magnet-sensor" hidden>
+      <span class="sensor-title">MAGNET SENSOR</span>
+      <div class="sensor-reading"><svg id="magnet-arrow" viewBox="0 0 24 24" aria-label="Direction to fragment"><path d="M12 3 5 17l7-4 7 4Z" fill="currentColor"/></svg><strong id="magnet-range">Submerge to scan</strong></div>
+      <div class="sensor-track"><span id="magnet-strength"></span></div>
+      <span id="magnet-depth">65 m search radius</span>
+    </div>
+  </div>
   <footer id="intro-footer"><span>PROCEDURAL WORLD / HANDCRAFTED DISCOVERIES</span><span><span class="live-dot"></span> <span id="day-label">09:00 / MORNING LIGHT</span></span></footer>
   <div id="toast" role="status" hidden></div>
   <div id="pause" hidden><div class="eyebrow">TAKE A BREATH</div><h2>The lake can wait.</h2><p>Click to resume. Escape releases your mouse.</p><button id="resume-button" class="primary">Resume expedition &#8599;</button></div>
   <dialog id="panel" aria-labelledby="panel-title"><div class="panel-top"><span class="eyebrow">STILLWATER FIELD STATION</span><button id="close-panel" class="icon-button" aria-label="Close panel">&#10005;</button></div><div id="panel-content"></div></dialog>
-  <script type="module" src="/src/main.js"></script>
+  <dialog id="finale" aria-labelledby="finale-title" aria-describedby="finale-caption">
+    <div class="finale-heading"><span class="eyebrow" id="finale-cycle"></span><h2 id="finale-title"></h2></div>
+    <div class="finale-caption"><p id="finale-caption" role="status" aria-live="polite"></p><progress id="finale-progress" max="1" value="0" aria-label="Ending sequence progress"></progress>
+      <button id="finale-skip" class="primary">Skip sequence / begin next expedition</button><p id="finale-save-error" role="alert" hidden>Could not save your rebirth. Free browser storage, then retry. Your current expedition has not been reset.</p>
+    </div>
+  </dialog>
+  <script type="module" src="/src/bootstrap.js"></script>
 </body>
 </html>

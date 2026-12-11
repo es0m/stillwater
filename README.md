@@ -4,6 +4,8 @@ An original, playable browser-first lake-diving prototype. Inspired by the
 exploration loop of Scuba Diving at Quill Lake and the procedural techniques of
 [Abyssal Garden](https://github.com/Noniv/abyssal-garden).
 
+See the [feature roadmap](docs/FEATURES.md) for endings, rebirths and the multiplayer boundary.
+
 ![Stillwater Field Station: timber cabin, dock, researcher, diving suits and oxygen tank rigs](docs/screenshots/field-station.jpg)
 
 ## Screenshots
@@ -139,6 +141,14 @@ boosting. Pressure and boosting consume gas faster; the rebreather independently
 halves usage. Upgrading underwater preserves remaining gas, not its percentage;
 surface to refill. Distinct cylinder rigs are displayed beside the field station.
 
+The optional **magnetic fragment sensor (6 credits, requires fins)** equips
+automatically. Underwater it points toward the nearest uncollected mechanism
+piece within 65 m, with distance, signal strength and an above/below cue.
+It ignores recovered pieces and retargets as you collect. Signals penetrate
+rock, so the arrow is a bearing, not a safe route: caves, depth ratings and
+locked mechanisms still apply. The compass needle independently points north;
+its numeric heading uses north/east/south/west = 000/090/180/270.
+
 The larger lake now has **13 regions, 132 relics, 80 mechanism fragments and 11 chests**.
 Its asymmetric, domain-warped shoreline spans western basins and an eastern
 rift, with broad sloping channels into each remote region. The Greek sanctuary
@@ -182,6 +192,15 @@ P the environment settings, Escape releases the mouse.
 Header navigation remains clickable while paused. Drag-to-look works when
 pointer lock is unavailable. Coarse-pointer devices get on-screen swim buttons.
 
+The map (**M**) shows your X/Z position and a world-aligned 100 m coordinate
+grid. Point or tap the chart to inspect coordinates; positive X is east and
+positive Z is south. A highlighted triangle marks the **Drowned Labyrinth's
+Underlake approach: X -174, Z -314.5, depth 82 m**. Enter the Underlake through
+the sanctuary gate, follow its western tunnel and cross the maze to the sealed
+sluice. There is only one crank socket, on the maze side. The chamber behind
+the solid doors has no exterior access. Bring an abyssal suit, lamp and ample air.
+An amber survey light marks Dr. Mara Vale's remains below a labyrinth passage.
+
 Air refills at the surface. Running out triggers a rescue without losing
 discoveries. Gear, research credits, relics, visits and completion save locally
 in the browser, not to an account. Reset in environment settings (two clicks).
@@ -207,7 +226,7 @@ assembly bench requirement. Old coin collections migrate to fragment progress.
 
 The lost equipment chest east of the dock starts the chain:
 
-- Rusted crank on the old sluice mechanism opens a real gate into the labyrinth.
+- Rusted crank on the maze-side sluice mechanism opens the sealed chamber after the labyrinth.
 - Bronze sun-disc from the standing stones on the temple socket opens the
   reliquary and the temple's Underlake entrance.
 - Survey lens from the reliquary on the broken works beacon restores its signal.
@@ -217,9 +236,52 @@ The lost equipment chest east of the dock starts the chain:
 Fifteen missions award **mission points**, separately from equipment credits.
 Points automatically reveal six chapters of Dr. Mara Vale's missing-expedition
 story at 0, 5, 12, 21, 30 and 40 points. The mission panel supplies the next clues.
+The final recording also requires finding Vale and examining the secret chamber.
 Rewards cannot be farmed by reopening chests or reusing mechanisms. Objects,
 fragments, restored mechanisms, chests, puzzle gates and mission progress save alongside existing
 expedition data; previous browser saves remain compatible.
+
+### Endings and rebirths
+
+Recover Vale's recorder, open the sluice and examine the chamber with **E**.
+Choose one of nine responses there (also available in **Objects / I** while
+nearby): answer the light, approach the glass, pull isolation, engage the ancient
+mechanism, transmit the rescue code, pull the giant drain plug, pull the forbidden
+second lever, press RESET, or release the black-hole anchor. Each has a different animated finale,
+captions, reduced-motion support and a skip control. These are branching endings,
+not random rewards.
+
+**Development host only (`npm run dev`): F8** opens every ending, including undiscovered ones, as a safe
+preview. F8 during a preview returns to the selector. Natural completion does too.
+Previews never save, unlock an ending, award a rebirth or change your run; close the
+selector to continue where you were. On touch devices, use **Settings / Ending previews**.
+Both debug entry points are absent from production builds, including `npm run preview`.
+The RESET console's small print reads "this will reset your stats, your player will
+start all over again"; its sequence pulls out of first person as the diver turns
+to face the controlling camera.
+
+Completing or skipping a finale awards **Rebirths +1** and begins a new expedition
+at camp. **Equipment, credits, tools, relics, fragments, missions, chests and gates
+reset.** Recovered recordings, evidence, catalogued relic IDs and ending history
+remain in the permanent archive (**N**). Archived finales can be replayed without
+rewards. Pending finales survive reload; a failed browser save does not reset
+the expedition or lose its pending reward.
+
+Each cycle regenerates the lake bed, shoreline, cave profiles and branching maze
+layouts from a new deterministic seed. Landmark anchors and key connections stay
+fixed for progression safety; this is not unconstrained random geography.
+Fragments remix, and the previous ending leaves decoy lights, an echo diver,
+containment warnings, displaced clockwork, false rescue beacons, a washed-up plug,
+broken forbidden lever, remembering console or impossible black lens. The answering
+voice remembers your rebirth count. Settings offer an optional harder next cycle
+with extra silt and gas consumption; difficulty does not increase automatically.
+
+Networking is not implemented. Future co-op rebirths must leave the old instance
+intact and move only participating divers to staging/new expeditions. They must
+not reset other players, force spectator endings or grant PvP stat advantages.
+Companion divers in the drainage sequence are cinematic stand-ins, not networked
+players. Applying the current to real co-players, synchronizing the rift/black hole
+and handling their outcomes require an authoritative shared encounter.
 
 **Take a look around** or any landing-page region card opens an orbitable terrain
 preview. Previewing locked regions is intentional: it never changes the diver's
@@ -246,6 +308,11 @@ location, credits, oxygen, discoveries or equipment.
   on curved stalks, needle-covered tree boughs, ground-cover blades, eroded
   boulders, gravel and pebbles. Spatial instancing and distance culling keep
   this layered detail out of individual scene-object draw calls.
+- Kelp stems and blades share root-pinned, spatially coherent multi-frequency
+  currents, with smaller blade ripples and a local diver wake. Bend-aware normals
+  and matching animated WebGL 1 depth geometry keep their lighting and water
+  occlusion aligned. Filtered veins, wet leaf roughness, oxidized bronze patches
+  and warped marble mineral threads add detail without distant shimmer.
 - Surface-attached branching growth, sea fans, ribbed hollow barrel/tube sponges,
   stalactites/stalagmites and stemmed bioluminescent caps. Placement preserves
   cave entrances, region viewpoints, relic clearance and landmark silhouettes.
@@ -290,9 +357,12 @@ environment panel (P).
 
 Procedural technique references:
 [Abyssal Garden's source](https://github.com/Noniv/abyssal-garden),
-[Inigo Quilez's domain-warping article](https://iquilezles.org/articles/warp/)
+[Inigo Quilez's domain-warping article](https://iquilezles.org/articles/warp/),
+[procedural filtering article](https://iquilezles.org/articles/filtering/)
 and [Shadertoy](https://www.shadertoy.com/) look-development examples. These
 are independently implemented techniques, not copied Shadertoy shader code.
+Direct Shadertoy shader access returned HTTP 403 during the latest study;
+the accessible author articles and Abyssal Garden source informed the implementation.
 
 ## Multiplayer direction (not implemented)
 

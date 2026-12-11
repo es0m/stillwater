@@ -1,11 +1,19 @@
-import { ITEMS, HOTSPOTS, MISSIONS, STORY, missionPoints, interactionReachable } from './expedition.js';
+import { ITEMS, HOTSPOTS, MISSIONS, STORY, DISCOVERIES, missionPoints, interactionReachable } from './expedition.js';
 import { MECHANISMS, PART_TYPES } from './relic-data.js';
+import { ENDINGS, storyAvailable } from './endings.js';
 
 export function missionPanel(content, state) {
   const points=missionPoints(state);
   content.innerHTML=`<h2 id="panel-title">The missing expedition.</h2><p class="lead"><strong>${points} mission points</strong> &middot; ${state.missions.length} / ${MISSIONS.length} missions complete. Points automatically unlock the recordings below; credits buy equipment.</p>
     <h3>Active field missions</h3>${MISSIONS.map(m=>`<article class="journal-entry" data-mission="${m.id}"><div class="eyebrow">${state.missions.includes(m.id)?'COMPLETE':'FIELD MISSION'} / ${m.points} MP</div><h3>${m.name}</h3><p>${m.clue}</p></article>`).join('')}
-    <h3 class="story-heading">Vale's recordings</h3>${STORY.map(chapter=>`<article class="journal-entry story-entry" data-story-points="${chapter.points}" data-unlocked="${points>=chapter.points}"><div class="eyebrow">${points>=chapter.points?'RECORDING RECOVERED':`LOCKED / ${chapter.points} MISSION POINTS`}</div><h3>${points>=chapter.points?chapter.title:'An unread recording'}</h3><p>${points>=chapter.points?chapter.text:`Earn ${chapter.points-points} more mission points to reconstruct this part of the expedition.`}</p></article>`).join('')}`;
+    <h3 class="story-heading">Vale's recordings</h3>${STORY.map(chapter=>{
+      const available=state.profile?.recordings?.includes(chapter.points)||storyAvailable(chapter,{...state,points});
+      return `<article class="journal-entry story-entry" data-story-points="${chapter.points}" data-unlocked="${available}"><div class="eyebrow">${available?'RECORDING RECOVERED':`LOCKED / ${chapter.points} MISSION POINTS + FIELD EVIDENCE`}</div><h3>${available?chapter.title:'An unread recording'}</h3><p>${available?chapter.text:points<chapter.points?`Earn ${chapter.points-points} more mission points to reconstruct this part of the expedition.`:'Find Vale and examine the chamber beyond the sealed sluice.'}</p></article>`;
+    }).join('')}
+    <h3 class="story-heading">Permanent expedition archive / ${state.profile?.rebirths||0} rebirths</h3>
+    <p class="help-line">Rebirth resets credits, equipment, relics, instruments, tools, missions and gates. The archive and rebirth count survive. Replays never award a rebirth.</p>
+    ${DISCOVERIES.filter(d=>state.facts.includes(d.fact)||state.profile?.evidence.includes(d.fact)).map(d=>`<article class="journal-entry"><h3>${d.title}</h3><p>${d.text}</p></article>`).join('')}
+    ${ENDINGS.map(e=>state.profile?.endings.includes(e.id)?`<article class="journal-entry"><h3>${e.title}</h3><p>${e.consequence}</p><button class="text-button" data-replay="${e.id}">Replay recording / no reward</button></article>`:'<article class="journal-entry"><h3>An undiscovered ending</h3><p>Find the sealed chamber and choose how to respond.</p></article>').join('')}`;
 }
 
 export function inventoryPanel(content, state, position, onUse, focus = null) {

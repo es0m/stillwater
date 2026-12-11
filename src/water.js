@@ -11,10 +11,14 @@ export function createWater(renderer, camera, timeUniform, surfaceTexture) {
   const depthTarget = packedDepth ? new THREE.WebGLRenderTarget(size.x, size.y) : null;
   const depthMaterials = new Map(), white = new THREE.Color(1,1,1);
   function depthMaterial(source) {
-    if (!depthMaterials.has(source)) depthMaterials.set(source,new THREE.MeshDepthMaterial({
-      depthPacking:THREE.RGBADepthPacking,side:source.side,
-      map:source.map,alphaMap:source.alphaMap,alphaTest:source.alphaTest,
-    }));
+    if (!depthMaterials.has(source)) {
+      const depth=new THREE.MeshDepthMaterial({
+        depthPacking:THREE.RGBADepthPacking,side:source.side,
+        map:source.map,alphaMap:source.alphaMap,alphaTest:source.alphaTest,
+      });
+      source.userData.animateDepth?.(depth);
+      depthMaterials.set(source,depth);
+    }
     return depthMaterials.get(source);
   }
   const uniforms = {

@@ -9,6 +9,7 @@ import { createSetpieces, equipExplorer } from './setpieces.js';
 import { createWater } from './water.js';
 import { createWorldProps } from './world-props.js';
 import { createRelicModel } from './treasure-models.js';
+import { createFinaleScene } from './finale-scene.js';
 
 export function createScene(canvas, relicData) {
   const options = { canvas, antialias: true, powerPreference: 'high-performance' };
@@ -28,6 +29,8 @@ export function createScene(canvas, relicData) {
   scene.add(ambient);
   const timeUniform = { value: 0 };
   const materials = createAssetMaterials(timeUniform);
+  const previousDiver = new THREE.Vector3();
+  let wakeStrength = 0;
   const terrain = buildTerrain();
   terrain.material.dispose();
   terrain.material = materials.textured('terrain','#ffffff', { vertexColors: true, side: THREE.DoubleSide, textureScale:.42,microBump: .03 });
@@ -55,6 +58,7 @@ export function createScene(canvas, relicData) {
   if (details.lowQuality) renderer.setPixelRatio(1);
   createSetpieces(scene, materials);
   const features = createWorldProps(scene, materials);
+  const finaleScene=createFinaleScene(materials);
   // Buoys and the guide line establish a continuous route from shore into deep water.
   for (const z of [111,83,56,28,-1,-30,-60,-88]) {
     const buoy=new THREE.Mesh(new THREE.SphereGeometry(.65,28,20),new THREE.MeshStandardMaterial({color:'#edb569',emissive:'#9d6130',emissiveIntensity:.2,roughness:.47}));
@@ -118,8 +122,13 @@ export function createScene(canvas, relicData) {
   const skyDay=new THREE.Color('#b2cbbf'),skyNight=new THREE.Color('#101e34'),fogColor=new THREE.Color();
   function update(time,dt,env) {
     timeUniform.value=time;
+    if(env.finale){finaleScene.render(renderer,env.finale.id,env.finale.progress,env.finale.reduced,env.state.profile?.rebirths||0);return;}
     const daylight=clamp(Math.sin((env.hour-6)/12*Math.PI)*1.3,0,1);
     const underwater=camera.position.y<-.3;
+    const wake=env.diver&&underwater&&dt>0?Math.min(1,camera.position.distanceTo(previousDiver)/(dt*6)):0;
+    wakeStrength=THREE.MathUtils.lerp(wakeStrength,wake,1-Math.exp(-dt*5));
+    materials.kelpDiver.value.set(camera.position.x,camera.position.y,camera.position.z,wakeStrength);
+    previousDiver.copy(camera.position);
     const light=underwater?lightAt(...camera.position.toArray(),daylight):.3+daylight*.7;
     sun.intensity=3*light;ambient.intensity=.12+light*1.8;
     sun.position.set(Math.cos(env.hour/24*Math.PI*2)*150,Math.max(15,daylight*170),-90);
@@ -149,7 +158,7 @@ export function createScene(canvas, relicData) {
       chunk.visible=!underwater||camera.position.distanceToSquared(sphere.center)<(terrainRange+sphere.radius)**2;
     }
     details.update(camera);
-    features.update(time,camera,env.state,details.lowQuality);
+    features.update(time,camera,env.state,details.lowQuality,dt);
     water.render(scene);
   }
   function resize(){camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);}

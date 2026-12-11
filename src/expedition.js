@@ -1,6 +1,23 @@
 import { AZURE_EYE, MAZE, MAZES, PUZZLE_GATES, REGIONS, solidDensity, groundedPosition, floorHeight, SANCTUARY, planePoint, makeRelics, regionAt } from './world-data.js';
 import { MECHANISMS, PART_TYPES } from './relic-data.js';
+import { headingFromDirection } from './navigation.js';
+import { CYCLE } from './cycle.js';
 const site=id=>REGIONS.find(r=>r.id===id).target;
+
+export function magneticReading(position,state,parts,range=65) {
+  if(!state.owned.includes('magnet-sensor')||position[1]>=-.8)return null;
+  const recovered=new Set(state.parts);
+  let closest=null;
+  for(const part of parts){
+    if(recovered.has(part.id))continue;
+    const dx=part.position[0]-position[0],dy=part.position[1]-position[1],dz=part.position[2]-position[2];
+    const distance=Math.hypot(dx,dy,dz);
+    if(distance<=range&&(!closest||distance<closest.distance)){
+      closest={id:part.id,distance,bearing:Math.hypot(dx,dz)<.5?null:headingFromDirection(dx,dz),vertical:dy,strength:1-distance/range};
+    }
+  }
+  return closest;
+}
 
 export const ITEMS = [
   { id: 'crank', name: 'Rusted crank', description: 'A square spindle. The drowned sluice has the matching socket.' },
@@ -11,9 +28,9 @@ export const ITEMS = [
   ...MECHANISMS.map(m=>({id:m.item,name:m.name,description:m.description})),
 ];
 export const HOTSPOTS = [
-  { id: 'sluice-wheel', name: 'Old sluice mechanism', position: PUZZLE_GATES[0].position.map((v,i)=>v-(i===0?5:0)), item: 'crank', unlock: 'sluice-open',
-    description: 'The sluice bars the labyrinth entrance. Its square drive spindle is missing.',
-    success: 'The crank turns. The sluice slides open; the labyrinth can be entered.' },
+  { id:'sluice-wheel-inner',name:'Old sluice mechanism (maze side)',position:PUZZLE_GATES[0].position.map((v,i)=>v+(i===0?5:0)),yaw:Math.PI/2,item:'crank',unlock:'sluice-open',
+    description:'The only square drive spindle is on this side of the sealed doors. Deep scratches surround a warning: DO NOT ANSWER THE LIGHT.',
+    success:'The crank turns. Heavy sealed doors withdraw into the rock. A blue light answers from the chamber. Close Objects to look inside.' },
   { id: 'temple-socket', name: 'Temple sun socket', position: [SANCTUARY.center[0]-11,SANCTUARY.floorY+1.4,SANCTUARY.center[1]-15], item: 'sun-disc', unlock: 'temple-open',
     description: 'A circular bronze recess. A sun symbol matches the standing stones.',
     success: 'The sun-disc seats in the socket. The temple reliquary and Underlake gate open.' },
@@ -28,6 +45,23 @@ export const HOTSPOTS = [
     success:'The rebuilt course computer decodes the route. The pilot chart case opens: Vale used the plane to survey the spring.'},
 ];
 for(const h of HOTSPOTS)if(h.id==='survey-beacon'||h.id==='regulator')h.position[1]=floorHeight(h.position[0],h.position[2])+(h.id==='survey-beacon'?3:1.4);
+const valeCell=MAZE.point(7);
+const valeFloor=groundedPosition(valeCell[0]-.7,valeCell[2]+.8,valeCell[1]);
+export const DISCOVERIES=[
+  {id:'vale',fact:'vale-found',name:'Dr. Mara Vale',position:valeFloor,
+    title:'The diver who did not return',
+    text:'A skeletal diver rests beneath a collapsed survey harness. The corroded nameplate reads DR. M. VALE. A torn guideline is looped around her empty twin tanks. Her waterproof recorder survived: "I shut the sluice. Then it answered my lamp. Two short flashes. My own voice came back through the rock. I ran the wrong branch. The line is gone. Do not follow an answering light." The surveyor never made it out of the labyrinth.'},
+  {id:'heart',fact:'heart-seen',name:'The answering chamber',position:[-280,-82,-365.5],requires:'sluice-open',
+    title:'The Stillwater Heart',
+    text:'The works did not build a pump. They chained something alive beneath the spring. A vast iris turns inside a crown of translucent feelers; industrial collars and feed pipes disappear into its body. Its blue organs repeat Vale\'s two-flash survey signal. A corroded plate reads STILLWATER / ACOUSTIC MIMICRY TRIAL / DO NOT RETURN THE SIGNAL. Vale heard her own voice from a chamber she thought was empty. She sealed it, panicked, and lost her exit line in the maze. The reassuring voice on the survey channel was never a rescue team.'},
+];
+export function discoverEvidence(state,id,position){
+  const discovery=DISCOVERIES.find(d=>d.id===id);
+  if(!discovery||state.facts.includes(discovery.fact))return {ok:false,message:'This evidence is already recorded in your journal.'};
+  if(discovery.requires&&!state.unlocks.includes(discovery.requires)||!interactionReachable(position,discovery.position,state))return {ok:false,message:'Reach the evidence by a clear, open passage first.'};
+  state.facts.push(discovery.fact);
+  return {ok:true,message:discovery.title,discovery};
+}
 export const CHESTS = [
   { id: 'starter', name: 'Lost equipment chest', position: [20,-10,98], credits: 5, item: 'crank' },
   { id: 'eye', name: 'Azure Eye survey chest', position: [AZURE_EYE.center[0]+2,-25,AZURE_EYE.center[2]-2], credits: 6 },
@@ -53,7 +87,7 @@ export const MISSIONS = [
   { id: 'keeper', name: 'The lake remembers', clue: 'Approach the great sturgeon north of the Kelp Wilds.', points: 3, done: s => s.facts.includes('sturgeon') },
   { id: 'circle', name: 'Before the water', clue: 'Search the chest inside the prehistoric standing-stone circle.', points: 3, done: s => s.opened.includes('circle') },
   { id: 'temple', name: 'A place for the sun', clue: 'Use the bronze sun-disc on the temple sun socket.', points: 4, done: s => s.unlocks.includes('temple-open') },
-  { id: 'sluice', name: 'Turn back time', clue: 'Use the rusted crank on the old sluice mechanism.', points: 3, done: s => s.unlocks.includes('sluice-open') },
+  { id: 'sluice', name: 'Turn back time', clue: 'Cross the labyrinth from the Underlake. Use the rusted crank on the maze-side control of the sealed sluice.', points: 3, done: s => s.unlocks.includes('sluice-open') },
   { id: 'maze', name: 'Thread the labyrinth', clue: 'Find the navigator chest at the far end of the stone maze.', points: 5, done: s => s.opened.includes('maze') },
   { id: 'beacon', name: 'The silent signal', clue: 'Use the survey lens on the broken beacon in the radioactive works.', points: 4, done: s => s.unlocks.includes('beacon-repaired') },
   { id: 'thermal', name: 'A balance of extremes', clue: 'Find a frost crystal and use it on the thermal regulator.', points: 4, done: s => s.unlocks.includes('vent-stabilized') },
@@ -66,13 +100,13 @@ export const STORY = [
   { points: 5, title: '02 / The valley before water',
     text: 'The standing stones predate the flood. Later settlers built a Greek sanctuary above the same underground spring. Vale sketched a bronze sun-disc at the circle and a matching temple socket. Someone carried the disc away before the water rose.' },
   { points: 12, title: '03 / The keeper',
-    text: 'The giant sturgeon has survived generations of surveyors. Vale called it the Keeper. It circles a clean-water current leading toward the old sluice. A crank from her equipment chest should open the mechanism, but the tunnels beyond form a labyrinth.' },
+    text: 'The giant sturgeon has survived generations of surveyors. Vale called it the Keeper. Her survey trail leads through the Underlake into the eastern end of the labyrinth. The sealed sluice is at the far end, with only a maze-side crank socket. Watch for an amber survey light and a broken guideline below the passages.' },
   { points: 21, title: '04 / The works below',
     text: 'The industrial station diverted the ancient spring and failed. Hot vents, freezing discharge and radioactive wreckage are parts of one broken system. The temple survey lens can repair its beacon. A frost crystal can replace the regulator heat sink. Protection is essential; courage is not insulation.' },
   { points: 30, title: '05 / Follow the flowing stone',
-    text: 'The beacon transcript says Vale escaped the works through the great Underlake. Rounded tunnels link it to the labyrinth. Her last cache is beyond the glowing cave gardens, southeast of the largest chamber. "If the signal returns, leave the water cleaner than you found it."' },
-  { points: 40, title: '06 / What the lake kept',
-    text: 'The final pages describe a successful evacuation, not a disappearance. Vale left the log to prove what poisoned the spring. You have restored the warning signal and traced the valley through its oldest stones. The Keeper still swims. The next expedition will be a restoration team.' },
+    text: 'Vale fled the works through the great Underlake. Rounded tunnels link it to the labyrinth. Her survey cache is beyond the glowing cave gardens, southeast of the largest chamber. The last transmission claimed a rescue team had arrived, but the same breath and the same words repeat without changing. Find physical evidence before trusting the recording.' },
+  { points: 40, title: '06 / What the lake kept', requires:['vale-found','heart-seen'],
+    text: 'Vale evacuated the works, not the lake. The remains in the labyrinth and the living mimic behind the sluice explain the final transmission: it was repeating a voice it had learned. The works imprisoned the Stillwater Heart and used the spring to feed it. Vale sealed the doors, fled its answering signal and lost the guideline on her way out. Her recorder is recovered. The next expedition must be a containment team, not another survey.' },
 ];
 export function newExpeditionState() {
   return { inventory: [], opened: [], parts: [], mechanisms: [], unlocks: [], facts: [], missions: [] };
@@ -89,7 +123,7 @@ export function updateMissions(state) {
 }
 export function makeMechanismParts() {
   const sites=[['shallows'],['stone','greek'],['plane'],['cathedral','hollow'],['thermal','frozen'],['radiation','caverns'],['maze'],['vault','abyss']];
-  const occupied=[...makeRelics(),...CHESTS,...HOTSPOTS];
+  const occupied=[...makeRelics(),...CHESTS,...HOTSPOTS,...DISCOVERIES];
   const clear=p=>p&&solidDensity(...p)<-.8&&!occupied.some(o=>Math.abs(p[1]-o.position[1])<2.8&&Math.hypot(p[0]-o.position[0],p[2]-o.position[2])<('credits'in o?3.4:2.8));
   return MECHANISMS.flatMap((set,s)=>PART_TYPES.map((type,i)=>{
     const region=sites[s][Math.floor(i/(10/sites[s].length))];
@@ -104,12 +138,13 @@ export function makeMechanismParts() {
       if(maze){
         const total=maze.width*maze.height,reserved=Array.from({length:10},(_,j)=>Math.floor(j*(total-1)/10));
         const cells=Array.from({length:total-1},(_,j)=>j).filter(j=>!reserved.includes(j));
-        const p=maze.point(cells[Math.floor((i%(region==='maze'?10:5))*cells.length/(region==='maze'?10:5))]);
+        const index=Math.floor((i%(region==='maze'?10:5))*cells.length/(region==='maze'?10:5));
+        const p=maze.point(cells[(index+CYCLE*7)%cells.length]);
         position=groundedPosition(p[0],p[2],p[1]);
       }
       else{
         for(let attempt=0;attempt<24&&!position;attempt++){
-          const angle=(i%5)/5*Math.PI*2+attempt*.43,radius=region==='stone'?14:8+attempt%4*2;
+          const angle=(i%5)/5*Math.PI*2+attempt*.43+CYCLE*.37,radius=region==='stone'?14:8+attempt%4*2;
           const x=r.target[0]+Math.cos(angle)*radius,z=r.target[2]+Math.sin(angle)*radius;
           const p=groundedPosition(x,z,r.target[1]+3);
           if(clear(p)&&regionAt(...p).id===region)position=p;
@@ -188,6 +223,7 @@ export function closestInteractable(position, state, parts) {
     ...CHESTS.filter(c => !state.opened.includes(c.id)).map(c => ({ ...c, kind: 'chest' })),
     ...HOTSPOTS.map(h => ({ ...h, kind: 'hotspot' })),
     ...parts.filter(c => !state.parts.includes(c.id)).map(c => ({ ...c, kind: 'part' })),
+    ...DISCOVERIES.filter(d=>!state.facts.includes(d.fact)&&(!d.requires||state.unlocks.includes(d.requires))).map(d=>({...d,kind:'evidence'})),
   ];
   let nearest = null, best = 6;
   for (const object of objects) {

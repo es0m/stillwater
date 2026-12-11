@@ -7,6 +7,21 @@ import { CAVES, REGIONS, density, makeRelics } from '../src/world-data.js';
 import { buildTerrain } from '../src/terrain.js';
 import { RELIC_TYPES, PART_TYPES } from '../src/relic-data.js';
 import { createRelicModel, createPartModel, gearGeometry } from '../src/treasure-models.js';
+import { createSealedGate,createValeModel } from '../src/mystery-models.js';
+import { PUZZLE_GATES } from '../src/world-data.js';
+
+test('closed sluice doors occlude the whole aperture and Vale is a detailed grounded skeletal diver',()=>{
+  const mat=new THREE.MeshStandardMaterial(),m={metal:mat,brass:mat,organic:()=>mat};
+  const gate=createSealedGate(PUZZLE_GATES[0],m);gate.updateMatrixWorld(true);
+  for(const y of[-6,0,6])for(const z of[-5,-2,0,2,5]){
+    const ray=new THREE.Raycaster(new THREE.Vector3(-260,-82+y,-365.5+z),new THREE.Vector3(-1,0,0));
+    assert.ok(ray.intersectObject(gate,true).length,'no see-through bars or center seam');
+  }
+  const vale=createValeModel(m),bounds=new THREE.Box3().setFromObject(vale);
+  assert.ok(Math.abs(bounds.min.y)<1e-5);assert.ok(bounds.max.z-bounds.min.z>3.5);
+  let vertices=0;vale.traverse(o=>{if(o.isMesh)vertices+=o.geometry.attributes.position.count;});
+  assert.ok(vertices>12000,'ribs, finger bones, skull, teeth, harness and cylinders are real geometry');
+});
 
 test('eroded masonry retains flat bearing planes and has genuinely irregular sides',()=>{
   const geometry=erodedBlockGeometry(41),p=geometry.attributes.position,top=[],bottom=[],sides=[];
@@ -84,6 +99,10 @@ test('dense decorations preserve entrances, destinations and collectible sightli
     assert.equal(decorationClearance(...c.entrance, relics), false);
     const mid = c.center.map((v, i) => (v + c.entrance[i]) / 2);
     assert.equal(decorationClearance(...mid, relics), false);
+    if(c.approach){
+      const tunnelMid=c.approach.map((v,i)=>(v+c.entrance[i])/2);
+      assert.equal(decorationClearance(...tunnelMid,relics),false,'the bent outside passage stays free of decorative blockers');
+    }
   }
   for (const r of REGIONS) assert.equal(decorationClearance(...r.target, relics), false);
   for (const r of relics) assert.equal(decorationClearance(...r.position, relics), false);

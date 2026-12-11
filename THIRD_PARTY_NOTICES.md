@@ -70,6 +70,13 @@ uses its own smaller CPU surface-net implementation and Three.js / WebGL 1 or 2 
 than copying the original WebGPU renderer. The reference's license is reproduced
 below for completeness.
 
+The kelp update also studies the reference's shared root/height sway and smaller
+blade undulation, independently implemented in GLSL for WebGL 1. Inigo Quilez's
+[domain warping](https://iquilezles.org/articles/warp/) and
+[filtering](https://iquilezles.org/articles/filtering/) articles inform the
+original mineral veins and pixel-footprint filtering. No Shadertoy shader code
+is bundled; direct access to its shader pages returned HTTP 403.
+
 MIT License
 
 Copyright (c) 2026 Maksymilian Dendura

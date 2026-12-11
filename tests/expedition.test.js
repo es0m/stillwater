@@ -1,11 +1,65 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { AZURE_EYE, CAVES, MAZES, TUNNEL_NODES, REGIONS, REGION_BASINS, WORLD_LIMIT, EQUIPMENT, PROTECTION, PUZZLE_GATES, density, solidDensity, floorHeight, regionAt, swimStep, purchase, lightAt, SANCTUARY, makeRelics } from '../src/world-data.js';
-import { CHESTS, HOTSPOTS, MISSIONS, STORY, newExpeditionState, updateMissions, missionPoints, makeMechanismParts, openChest, useItem, collectPart, completeMechanisms, migrateFragments, hazardDamage, interactionReachable } from '../src/expedition.js';
+import { AZURE_EYE, CAVES, MAZES, TUNNEL_NODES, REGIONS, REGION_BASINS, WORLD_LIMIT, EQUIPMENT, PROTECTION, PUZZLE_GATES, SLUICE_CHAMBER, density, solidDensity, floorHeight, regionAt, swimStep, purchase, lightAt, SANCTUARY, makeRelics } from '../src/world-data.js';
+import { CHESTS, HOTSPOTS, DISCOVERIES, discoverEvidence, closestInteractable, MISSIONS, STORY, newExpeditionState, updateMissions, missionPoints, makeMechanismParts, openChest, useItem, collectPart, completeMechanisms, migrateFragments, hazardDamage, interactionReachable, magneticReading } from '../src/expedition.js';
+import { headingFromDirection, relativeBearing, chartProjection } from '../src/navigation.js';
 import { MECHANISMS } from '../src/relic-data.js';
 
 const owned=[...EQUIPMENT,...PROTECTION].map(e=>e.id),unlocks=PUZZLE_GATES.map(g=>g.unlock);
 const fresh=()=>({credits:0,owned:[],collected:[],...newExpeditionState()});
+test('compass uses world -Z north, clockwise bearings and short relative turns',()=>{
+  for(const [x,z,bearing]of[[0,-1,0],[1,0,90],[0,1,180],[-1,0,270]]){
+    assert.equal(headingFromDirection(x,z),bearing);
+    for(const scale of[.01,10])assert.equal(headingFromDirection(x*scale,z*scale),bearing,'pitch cannot change the horizontal bearing');
+  }
+  assert.equal(headingFromDirection(-Math.sin(Math.PI/2),-Math.cos(Math.PI/2)),270,'positive Three.js yaw looks west');
+  assert.equal(Math.round(headingFromDirection(-.0001,-1))%360,0,'rounded north wraps to 000, never 360');
+  assert.equal(relativeBearing(1,359),2);assert.equal(relativeBearing(359,1),-2);
+  assert.equal(relativeBearing(0,270),90,'north lies to the right when facing west');
+});
+test('lake chart projects signed X/Z coordinates consistently without stretching or reversing north',()=>{
+  for(const [width,height]of[[1000,675],[700,300],[300,500]]){
+    const chart=chartProjection(width,height),origin=chart.point(0,0),east=chart.point(100,0),south=chart.point(0,100);
+    assert.ok(east[0]>origin[0]&&south[1]>origin[1]);
+    assert.ok(Math.abs((east[0]-origin[0])-(south[1]-origin[1]))<1e-9);
+    for(const [x,z]of[[-480,-480],[480,250],[-284,-365.5],[0,132],[118,45]]){
+      const actual=chart.coordinates(...chart.point(x,z));
+      assert.ok(actual&&Math.abs(actual[0]-x)<1e-9&&Math.abs(actual[1]-z)<1e-9);
+    }
+    assert.equal(chart.coordinates(...chart.point(-481,0)),null);
+    assert.equal(chart.coordinates(...chart.point(0,251)),null);
+  }
+});
+test('magnetic sensor finds only missing fragments, with spatial range and depth cues',()=>{
+  const s=fresh(),p=[0,-10,0],parts=[
+    {id:'near',position:[3,-14,0]},
+    {id:'north',position:[0,-10,-20]},
+    {id:'edge',position:[0,-75,0]},
+    {id:'outside',position:[0,-75.01,0]},
+  ];
+  assert.equal(magneticReading(p,s,parts),null,'sensor requires purchased gear');
+  s.owned.push('magnet-sensor');
+  assert.equal(magneticReading([0,0,0],s,parts),null,'surface readings are suppressed');
+  assert.deepEqual(magneticReading(p,s,parts),{id:'near',distance:5,bearing:90,vertical:-4,strength:1-5/65});
+  s.parts.push('near');
+  assert.equal(magneticReading(p,s,parts).id,'north');
+  assert.equal(magneticReading(p,s,parts).bearing,0);
+  s.parts.push('north');
+  assert.equal(magneticReading(p,s,parts).id,'edge','3D range includes its exact boundary');
+  assert.equal(magneticReading(p,s,parts).bearing,null,'a piece directly below has no horizontal direction');
+  s.parts.push('edge');
+  assert.equal(magneticReading(p,s,parts),null,'deep targets outside the spherical range are excluded');
+  assert.equal(magneticReading(p,s,[]),null);
+  assert.equal(s.parts.length,3,'scanning never collects or rewards parts');
+});
+test('recovering a real detected fragment immediately retargets the magnetic sensor',()=>{
+  const s=fresh(),parts=makeMechanismParts();s.owned.push('magnet-sensor');
+  const p=parts[0].position,reading=magneticReading(p,s,parts);
+  assert.equal(reading.id,parts[0].id);
+  assert.ok(collectPart(s,reading.id,parts).ok);
+  assert.notEqual(magneticReading(p,s,parts)?.id,reading.id);
+  assert.equal(s.credits,0);
+});
 function traverse(a,b,flags=unlocks){
   const end=swimStep(a,b.map((v,i)=>v-a[i]),owned,flags);
   assert.ok(Math.hypot(...end.map((v,i)=>v-b[i]))<.01,`${a} -> ${b} stopped at ${end}`);
@@ -98,6 +152,48 @@ test('puzzle gates open real routes, not just narrative flags',()=>{
   }
   const wall=MAZES[0].walls.find(w=>w[2]<w[3]);
   assert.equal(interactionReachable([wall[0]-2,-45,wall[1]],[wall[0]+2,-45,wall[1]],fresh()),false);
+});
+test('only the maze-side crank operates the sealed sluice; its chamber has no outside escape or bypass',()=>{
+  const wheel=HOTSPOTS.find(h=>h.id==='sluice-wheel-inner'),s=fresh(),gate=PUZZLE_GATES[0];
+  assert.equal(HOTSPOTS.filter(h=>h.unlock==='sluice-open').length,1);
+  assert.equal(useItem(s,'crank',wheel.id,wheel.position).ok,false);
+  openChest(s,'starter');openChest(s,'circle');
+  assert.equal(useItem(s,'crank','sluice-wheel',[-276,-82,-365.5]).ok,false,'the removed outside target cannot be used');
+  assert.equal(useItem(s,'sun-disc',wheel.id,wheel.position).ok,false);
+  const blocked=swimStep(wheel.position,[-20,0,0],owned,[]);
+  assert.ok(blocked[0]>gate.position[0]+1.5);
+  const step=1.5,start=SLUICE_CHAMBER.center,queue=[[0,0,0]],seen=new Set(['0,0,0']);
+  for(let head=0;head<queue.length;head++){
+    const p=queue[head],world=p.map((v,i)=>start[i]+v*step);
+    assert.ok(world[0]>-312&&world[0]<-268&&world[1]>-98&&world[1]<-67&&Math.abs(world[2]-start[2])<17,`sealed chamber escaped at ${world}`);
+    for(let axis=0;axis<3;axis++)for(const dir of[-1,1]){
+      const n=[...p];n[axis]+=dir;const key=n.join(',');
+      if(seen.has(key))continue;
+      const target=n.map((v,i)=>start[i]+v*step);
+      if(solidDensity(...target)>-.8)continue;
+      const end=swimStep(world,target.map((v,i)=>v-world[i]),owned,[]);
+      if(Math.hypot(...end.map((v,i)=>v-target[i]))>.01)continue;
+      seen.add(key);queue.push(n);
+    }
+  }
+  assert.ok(queue.length>500,'test explores the actual chamber, not a single blocked point');
+  assert.equal(useItem(s,'crank',wheel.id,wheel.position).ok,true);
+  traverse(wheel.position,SLUICE_CHAMBER.center,s.unlocks);
+  const saved=JSON.parse(JSON.stringify(s));
+  assert.equal(useItem(saved,'crank',wheel.id,wheel.position).ok,false);
+  updateMissions(saved);const points=missionPoints(saved);updateMissions(saved);assert.equal(missionPoints(saved),points);
+});
+test('Vale and the chamber are reachable evidence with physical gates and idempotent persistent discoveries',()=>{
+  const s=fresh(),vale=DISCOVERIES[0],heart=DISCOVERIES[1];
+  assert.ok(solidDensity(...vale.position)<-.8);
+  assert.equal(discoverEvidence(s,'vale',[0,0,0]).ok,false);
+  assert.equal(discoverEvidence(s,'vale',vale.position).ok,true);
+  assert.equal(discoverEvidence(s,'vale',vale.position).ok,false);
+  assert.equal(discoverEvidence(s,'heart',heart.position).ok,false);
+  assert.notEqual(closestInteractable(heart.position,s,[])?.id,'heart');
+  s.unlocks.push('sluice-open');
+  assert.equal(discoverEvidence(s,'heart',heart.position).ok,true);
+  assert.deepEqual(JSON.parse(JSON.stringify(s)).facts,['vale-found','heart-seen']);
 });
 test('missions award points once, unlock narrative recordings and survive serialization',()=>{
   const s=fresh();s.collected=['shallows-0','shallows-1','shallows-2'];s.facts=['azure-eye','sturgeon'];

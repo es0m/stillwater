@@ -2,9 +2,11 @@ import { chromium } from 'playwright';
 import { createServer } from 'vite';
 import { existsSync, mkdirSync } from 'node:fs';
 import assert from 'node:assert/strict';
-import { REGIONS, EQUIPMENT, PROTECTION, SHOP_EQUIPMENT, AZURE_EYE, SANCTUARY, PLANE, LANDMARKS, MAZES, PUZZLE_GATES, planePoint, makeRelics } from '../src/world-data.js';
-import { CHESTS, HOTSPOTS, makeMechanismParts } from '../src/expedition.js';
+import { REGIONS, EQUIPMENT, PROTECTION, SHOP_EQUIPMENT, AZURE_EYE, SANCTUARY, PLANE, LANDMARKS, MAZES, CAVES, PUZZLE_GATES, planePoint, makeRelics } from '../src/world-data.js';
+import { CHESTS, HOTSPOTS, DISCOVERIES, makeMechanismParts } from '../src/expedition.js';
+import { ENDINGS,profileFrom } from '../src/endings.js';
 import { MECHANISMS } from '../src/relic-data.js';
+import { chartProjection } from '../src/navigation.js';
 
 const server=await createServer({server:{host:'127.0.0.1',port:0}});
 await server.listen();
@@ -41,6 +43,12 @@ try{
     for(const sample of surfaces.samples){assert.ok(sample.mean>8&&sample.mean<250,JSON.stringify(sample));assert.ok(sample.colors>100,JSON.stringify(sample));}
     await page.screenshot({path:`test-results/24-materials-webgl-${webgl}.png`});
     console.log(`PASS: WebGL ${webgl} renders all six generated materials and terrain blending with detailed mesh forms`);
+    const kelp=await page.evaluate(()=>window.materialsFixture.runKelp());
+    assert.equal(kelp.error,0);assert.ok(kelp.rootMotion<.6,JSON.stringify(kelp));
+    assert.ok(kelp.tipMotion>4,JSON.stringify(kelp));assert.ok(kelp.coverage>300,JSON.stringify(kelp));
+    assert.ok(kelp.depthMismatch<.01,JSON.stringify(kelp));assert.ok(kelp.wakePixels>20,JSON.stringify(kelp));
+    await page.screenshot({path:`test-results/27-kelp-motion-webgl-${webgl}.png`});
+    console.log(`PASS: WebGL ${webgl} kelp has pinned roots, current-driven tips, diver response and matching animated color/depth silhouettes`,kelp);
   }
   await page.route('**/textures/alloy-color.jpg',route=>route.fulfill({status:200,contentType:'image/png',body:'invalid-image'}));
   await page.goto(`${base}/tests/materials-fixture.html?webgl=1`);await page.waitForFunction(()=>window.materialsFixture);
@@ -49,10 +57,50 @@ try{
   assert.ok(fallback.samples.find(s=>s.name==='alloy').mean>8,'missing image keeps a visible procedural material');
   await page.unroute('**/textures/alloy-color.jpg');
   console.log('PASS: an unavailable texture falls back without blocking initialization or breaking WebGL 1 rendering');
-  await page.goto(`${base}/?test=1&webgl=1`);
+  let releaseBootstrap,releaseModels;
+  const bootstrapGate=new Promise(resolve=>releaseBootstrap=resolve),modelGate=new Promise(resolve=>releaseModels=resolve);
+  const requested=[];
+  const recordRequest=request=>requested.push(request.url());
+  page.on('request',recordRequest);
+  await page.route('**/src/bootstrap.js*',async route=>{await bootstrapGate;await route.continue();});
+  await page.route('**/models/*.glb',async route=>{await modelGate;await route.continue();});
+  await page.goto(`${base}/?test=1&webgl=1`,{waitUntil:'commit'});
+  await page.locator('#loading-title').waitFor({state:'visible'});
+  assert.equal(await page.locator('#loading').getAttribute('data-stage'),'launch');
+  assert.equal(await page.locator('#intro').isVisible(),false,'game controls stay hidden before startup');
+  assert.equal(await page.evaluate(()=>typeof window.stillwater),'undefined');
+  assert.ok(!requested.some(url=>/\/(?:src\/main\.js|models\/|textures\/)/.test(url)),'loading screen renders before game code or assets are requested');
+  await page.screenshot({path:'test-results/00-loading-desktop.png'});
+  for(const viewport of[{width:390,height:844},{width:320,height:568},{width:844,height:390}]){
+    await page.setViewportSize(viewport);
+    const layout=await page.evaluate(()=>{
+      const screen=document.getElementById('loading').getBoundingClientRect();
+      const elements=['loading-title','load-status'].map(id=>document.getElementById(id).getBoundingClientRect());
+      const footer=document.querySelector('.loading-footer').getBoundingClientRect();
+      return {fits:elements.every(r=>r.left>=0&&r.right<=innerWidth&&r.top>=0&&r.bottom<=innerHeight),footerFits:footer.bottom<=innerHeight,overflow:document.documentElement.scrollWidth>innerWidth};
+    });
+    assert.ok(layout.fits&&layout.footerFits&&!layout.overflow,JSON.stringify({viewport,layout}));
+    if(viewport.width===390)await page.screenshot({path:'test-results/00-loading-mobile.png'});
+  }
+  await page.emulateMedia({reducedMotion:'reduce'});
+  assert.equal(await page.locator('.loading-orbit').evaluate(el=>getComputedStyle(el).animationName),'none');
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  await page.setViewportSize({width:1440,height:1000});
+  releaseBootstrap();
+  await page.waitForFunction(()=>document.getElementById('loading')?.dataset.stage==='assets',null,{timeout:120000});
+  assert.equal(await page.locator('#loading').isVisible(),true,'loading screen remains while models are pending');
+  assert.equal(await page.locator('#intro').isVisible(),false);
+  await page.keyboard.press('KeyM');
+  assert.equal(await page.locator('#panel').evaluate(el=>el.open),false,'shortcuts cannot open dialogs over the loading screen');
+  await page.screenshot({path:'test-results/00-loading-assets.png'});
+  releaseModels();
+  await page.unrouteAll({behavior:'wait'});
+  page.off('request',recordRequest);
   await page.waitForFunction(()=>window.stillwater?.diagnostics.models.loaded.length===3||document.getElementById('error-message'),null,{timeout:120000});
   assert.equal(await page.locator('#error-message').count(),0,'Scene initialization must succeed');
   await page.locator('#loading').waitFor({state:'detached'});
+  assert.equal(await page.locator('body').evaluate(el=>el.classList.contains('booting')),false);
+  console.log('PASS: first-paint loading screen needs no game assets, fits mobile/landscape, respects reduced motion and waits for real asset readiness');
   await page.screenshot({path:'test-results/01-surface.png'});
   const initial=await page.evaluate(()=>window.stillwater.diagnostics);
   assert.equal(initial.webgl,1,'Run the full expedition on an actual WebGL 1 context');
@@ -78,6 +126,19 @@ try{
   const after=await page.evaluate(()=>window.stillwater.diagnostics.position);
   assert.ok(after[2]<before[2]-.5,`W movement ${before} -> ${after}`);
   console.log('PASS: real keyboard movement walks off the dock and submerges continuously');
+  assert.equal(await page.locator('#magnet-sensor').isVisible(),false,'sensor is not granted to new divers');
+  for(const [yaw,bearing]of[[0,'000'],[-Math.PI/2,'090'],[Math.PI,'180'],[Math.PI/2,'270'],[.0001,'000']]){
+    await page.evaluate(y=>window.stillwater.test.setLook(y,.7),yaw);
+    await page.waitForFunction(b=>document.getElementById('bearing').textContent===`${b}\u00b0`,bearing);
+    const northAngle=await page.locator('#compass').evaluate(el=>parseFloat(el.style.getPropertyValue('--north-angle')));
+    const heading=await page.evaluate(()=>window.stillwater.diagnostics.heading);
+    assert.ok(Math.abs(northAngle+heading)<.001,'needle always counter-rotates against the actual camera heading');
+    const needle=await page.locator('#north-needle').evaluate(el=>{const m=new DOMMatrix(getComputedStyle(el).transform);return{x:-m.c,y:-m.d};});
+    assert.ok(Math.abs(needle.x-Math.sin(-heading*Math.PI/180))<.001);
+    assert.ok(Math.abs(needle.y+Math.cos(-heading*Math.PI/180))<.001,'actual rendered north needle follows the camera heading');
+  }
+  await page.evaluate(()=>window.stillwater.test.setLook(0,-.12));
+  console.log('PASS: camera-backed compass shows cardinal headings, rotates its north needle and wraps 360 to 000');
 
   const relic=await page.evaluate(()=>window.stillwater.test.getRelics().find(r=>r.region==='shallows'));
   await page.evaluate(p=>window.stillwater.test.setPosition(p),relic.position);
@@ -123,6 +184,26 @@ try{
   assert.equal(await page.evaluate(()=>window.stillwater.diagnostics.depthRating),145);
   await page.screenshot({path:'test-results/04-equipment.png'});
   await page.click('#close-panel');await page.evaluate(()=>window.stillwater.test.resume());
+  await page.evaluate(()=>window.stillwater.test.setPosition([0,4.3,132]));
+  await page.waitForFunction(()=>document.getElementById('magnet-range').textContent==='Submerge to scan');
+  assert.equal(await page.locator('#magnet-sensor').isVisible(),true);
+  assert.equal(await page.locator('#magnet-arrow').isVisible(),false,'surface scans never show a stale direction');
+  await page.evaluate(()=>window.stillwater.test.setPosition([460,-10,460]));
+  await page.waitForFunction(()=>document.getElementById('magnet-range').textContent==='No local signal');
+  assert.equal(await page.locator('#magnet-arrow').isVisible(),false,'out-of-range scans hide the SVG arrow');
+  const sensedParts=makeMechanismParts();
+  await page.evaluate(p=>window.stillwater.test.setPosition([p[0]+10,p[1]+4,p[2]+10]),sensedParts[0].position);
+  await page.waitForFunction(()=>window.stillwater.diagnostics.magnet?.distance>1);
+  assert.equal(await page.locator('#magnet-arrow').isVisible(),true);
+  const sensor=await page.evaluate(()=>{
+    const m=window.stillwater.diagnostics.magnet,heading=window.stillwater.diagnostics.heading;
+    const matrix=new DOMMatrix(getComputedStyle(document.getElementById('magnet-arrow')).transform);
+    return{m,heading,tip:{x:-matrix.c,y:-matrix.d},depth:document.getElementById('magnet-depth').textContent};
+  });
+  const relative=(sensor.m.bearing-sensor.heading)*Math.PI/180;
+  assert.ok(Math.abs(sensor.tip.x-Math.sin(relative))<.001&&Math.abs(sensor.tip.y+Math.cos(relative))<.001,'sensor arrow really points toward its target in camera space');
+  assert.ok(sensor.depth.includes(Math.abs(sensor.m.vertical)<2?'Same depth':sensor.m.vertical>0?'above':'below'));
+  await page.screenshot({path:'test-results/28-magnetic-sensor.png'});
   for(const gear of PROTECTION){
     const r=REGIONS.find(r=>r.hazard===gear.id);
     await page.evaluate(p=>window.stillwater.test.setPosition(p),r.target);
@@ -158,7 +239,30 @@ try{
   await page.waitForFunction(()=>document.getElementById('depth').textContent==='49.0');
   await page.screenshot({path:'test-results/10-detailed-archive.png'});
 
-  await page.keyboard.press('KeyM');await page.locator('#lake-map').waitFor();await page.screenshot({path:'test-results/06-map.png'});
+  await page.keyboard.press('KeyM');await page.locator('#lake-map').waitFor();
+  const chartPosition=await page.evaluate(()=>window.stillwater.diagnostics.position);
+  assert.equal(await page.locator('#map-player-position').textContent(),`YOUR POSITION / X ${chartPosition[0].toFixed(1)} / Z ${chartPosition[2].toFixed(1)}`);
+  const entrance=CAVES.find(c=>c.id==='maze').entrance;
+  assert.ok((await page.locator('#map-entrance-guide').textContent()).includes(`X ${entrance[0].toFixed(1)} / Z ${entrance[2].toFixed(1)} / DEPTH ${(-entrance[1]).toFixed(1)} M`));
+  async function inspectChart(chartPage,x,z,tap=false){
+    const canvas=chartPage.locator('#lake-map');await canvas.scrollIntoViewIfNeeded();
+    const rect=await canvas.boundingBox(),[px,py]=chartProjection(1000,675).point(x,z);
+    const point={x:px/1000*rect.width,y:py/675*rect.height};
+    if(tap)await canvas.tap({position:point});else await chartPage.mouse.move(rect.x+point.x,rect.y+point.y);
+    await chartPage.waitForFunction(()=>document.getElementById('map-cursor').textContent.startsWith('CHART POINT'));
+    const coordinates=(await chartPage.locator('#map-cursor').textContent()).match(/X (-?[\d.]+) \/ Z (-?[\d.]+)/);
+    assert.ok(coordinates&&Math.abs(Number(coordinates[1])-x)<1&&Math.abs(Number(coordinates[2])-z)<1,`chart pointer must use real X/Z at responsive size: ${coordinates}`);
+    assert.equal(await chartPage.locator('#map-probe').isVisible(),true);
+  }
+  await inspectChart(page,150,100);
+  const chartRect=await page.locator('#lake-map').boundingBox();
+  await page.mouse.move(chartRect.x+3,chartRect.y+3);
+  await page.waitForFunction(()=>document.getElementById('map-cursor').textContent==='Outside surveyed chart');
+  assert.equal(await page.locator('#map-probe').isVisible(),false);
+  await inspectChart(page,entrance[0],entrance[2]);
+  assert.deepEqual(await page.evaluate(()=>window.stillwater.diagnostics.position),chartPosition,'inspecting chart coordinates never teleports the diver');
+  await page.screenshot({path:'test-results/06-map.png'});
+  console.log('PASS: map shows diver X/Z, the Underlake maze entrance and correctly scaled signed cursor coordinates');
   await page.click('#close-panel');await page.evaluate(()=>window.stillwater.test.resume());
   await page.keyboard.press('KeyJ');await page.locator('.journal-entry').first().waitFor();
   assert.ok((await page.locator('#panel-content').textContent()).includes(`1 / ${makeRelics().length}`));
@@ -246,13 +350,53 @@ try{
 
   await chest('starter');
   assert.ok((await page.evaluate(()=>window.stillwater.diagnostics.inventory)).includes('crank'));
-  const wheel=HOTSPOTS[0];await place(wheel.position,-Math.PI/2,0);
+  const sluiceCave=CAVES.find(c=>c.id==='maze'),innerWheel=HOTSPOTS.find(h=>h.id==='sluice-wheel-inner');
+  async function swimTo(target){
+    const p=await page.evaluate(()=>window.stillwater.diagnostics.position),d=target.map((v,i)=>v-p[i]);
+    await page.evaluate(d=>window.stillwater.test.setLook(Math.atan2(-d[0],-d[2]),Math.atan2(d[1],Math.hypot(d[0],d[2]))),d);
+    await page.keyboard.down('KeyW');
+    try{await page.waitForFunction(target=>Math.hypot(...window.stillwater.diagnostics.position.map((v,i)=>v-target[i]))<.9,target,{timeout:30000});}
+    finally{await page.keyboard.up('KeyW');}
+  }
+  await place(sluiceCave.entrance);
+  await swimTo(MAZES[0].point(62));
+  const routeParents=new Map([[62,null]]),queue=[62];
+  for(const cell of queue)for(const next of MAZES[0].passages[cell])if(!routeParents.has(next)){routeParents.set(next,cell);queue.push(next);}
+  const solution=[];for(let cell=0;cell!==null;cell=routeParents.get(cell))solution.unshift(cell);
+  for(const cell of solution.slice(1))await swimTo(MAZES[0].point(cell));
+  const vale=DISCOVERIES.find(d=>d.id==='vale');
+  await place([vale.position[0]+1.5,vale.position[1]+1.5,vale.position[2]+2],.55,-.65);
+  await page.screenshot({path:'test-results/32-vale-remains.png'});
+  await place(vale.position);
+  await page.waitForFunction(()=>document.getElementById('interaction').dataset.target==='vale');
+  await page.keyboard.press('KeyE');
+  await page.waitForFunction(()=>window.stillwater.diagnostics.facts.includes('vale-found'));
+  assert.ok((await page.locator('#panel-content').textContent()).includes('DR. M. VALE'));
+  await page.click('#close-panel');await page.evaluate(()=>window.stillwater.test.resume());
+  await place(MAZES[0].point(0),Math.PI/2,0);
+  await page.screenshot({path:'test-results/33-sealed-sluice.png'});
   await page.keyboard.down('KeyW');await page.waitForTimeout(1000);await page.keyboard.up('KeyW');
-  assert.ok((await page.evaluate(()=>window.stillwater.diagnostics.position[0]))<PUZZLE_GATES[0].position[0]-1.5);
-  await use('crank','sluice-wheel');
-  await place(wheel.position,-Math.PI/2,0);await page.keyboard.down('KeyW');
-  await page.waitForFunction(x=>window.stillwater.diagnostics.position[0]>x,PUZZLE_GATES[0].position[0]+6,{timeout:10000});
+  assert.ok((await page.evaluate(()=>window.stillwater.diagnostics.position[0]))>PUZZLE_GATES[0].position[0]+1.5);
+  await page.keyboard.press('KeyI');
+  assert.equal(await page.locator('#use-target option[value="sluice-wheel"]').count(),0,'there is no exterior control');
+  await page.selectOption('#use-item','crank');await page.selectOption('#use-target',innerWheel.id);
+  await page.click('#use-object');
+  await page.waitForFunction(()=>window.stillwater.diagnostics.unlocks.includes('sluice-open'));
+  await page.screenshot({path:'test-results/31-sluice-maze-side-unlock.png'});
+  await page.click('#close-panel');await page.evaluate(()=>window.stillwater.test.resume());
+  await page.keyboard.down('KeyW');
+  await page.waitForFunction(x=>window.stillwater.diagnostics.position[0]<x,PUZZLE_GATES[0].position[0]-6,{timeout:10000});
   await page.keyboard.up('KeyW');
+  const heart=DISCOVERIES.find(d=>d.id==='heart');
+  await place([-277,-82,-365.5],Math.PI/2,0);
+  await page.waitForTimeout(1400);await page.screenshot({path:'test-results/34-answering-chamber.png'});
+  await place(heart.position);
+  await page.waitForFunction(()=>document.getElementById('interaction').dataset.target==='heart');
+  await page.keyboard.press('KeyE');
+  await page.waitForFunction(()=>window.stillwater.diagnostics.facts.includes('heart-seen'));
+  assert.equal(await page.locator('[data-ending]').count(),ENDINGS.length);
+  await page.click('#close-panel');await page.evaluate(()=>window.stillwater.test.resume());
+  console.log('PASS: actual swimming crosses the entire maze from its Underlake approach, discovers Vale, opens opaque doors from inside and reaches every ending choice');
   await chest('circle');
   await place(HOTSPOTS[1].position);await page.keyboard.press('KeyI');
   await page.selectOption('#use-item','crank');await page.selectOption('#use-target','temple-socket');
@@ -266,9 +410,13 @@ try{
   const parts=makeMechanismParts(),beforeParts=await page.evaluate(()=>window.stillwater.diagnostics.credits);
   for(const part of parts.slice(0,30)){
     await place(part.position);
+    await page.waitForFunction(id=>{const reading=window.stillwater.diagnostics.magnet;return reading?.id===id&&reading.distance<.1;},part.id);
+    assert.equal(await page.locator('#magnet-sensor').isVisible(),true);
+    assert.equal(await page.locator('#magnet-arrow').isVisible(),false,'directly above a fragment, the depth cue replaces the undefined horizontal bearing');
     await page.waitForFunction(id=>{const el=document.getElementById('interaction');return !el.hidden&&el.dataset.target===id;},part.id);
     await page.keyboard.press('KeyE');
     await page.waitForFunction(id=>window.stillwater.diagnostics.parts.includes(id),part.id);
+    await page.waitForFunction(id=>window.stillwater.diagnostics.magnet?.id!==id,part.id);
     if(part.id==='part-8')assert.equal(await page.evaluate(()=>window.stillwater.diagnostics.credits),beforeParts,'individual fragments are not currency');
     if(part.id==='part-9')assert.equal(await page.evaluate(()=>window.stillwater.diagnostics.credits),beforeParts+MECHANISMS[0].credits);
   }
@@ -301,19 +449,33 @@ try{
   assert.equal((await page.evaluate(()=>window.stillwater.diagnostics.collected)).length,3);
   assert.deepEqual(await page.evaluate(()=>window.stillwater.diagnostics.owned),SHOP_EQUIPMENT.map(e=>e.id));
   assert.equal(await page.evaluate(()=>window.stillwater.diagnostics.tankLiters),36);
-  for(const key of ['inventory','opened','parts','mechanisms','credits','unlocks','missions','missionPoints'])assert.deepEqual((await page.evaluate(()=>window.stillwater.diagnostics))[key],finalProgress[key],key);
+  for(const key of ['inventory','opened','parts','mechanisms','credits','unlocks','missions','missionPoints','facts'])assert.deepEqual((await page.evaluate(()=>window.stillwater.diagnostics))[key],finalProgress[key],key);
   console.log('PASS: progress survives reload');
   await page.setViewportSize({width:390,height:844});await page.screenshot({path:'test-results/08-mobile.png'});
   assert.ok(await page.locator('#dive-button').isVisible());
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   console.log('PASS: mobile layout fits viewport');
   const mobileContext=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+  const mobileSave=await page.evaluate(()=>localStorage.getItem('stillwater-expedition-v1'));
+  await mobileContext.addInitScript(saved=>localStorage.setItem('stillwater-expedition-v1',saved),mobileSave);
   const mobilePage=await mobileContext.newPage();
   mobilePage.on('pageerror',error=>errors.push(error.message));
   await mobilePage.goto(base);
   await mobilePage.locator('#loading').waitFor({state:'detached',timeout:60000});
   await mobilePage.tap('#dive-button');
   await mobilePage.locator('#touch-controls').waitFor({state:'visible'});
+  assert.equal(await mobilePage.locator('#magnet-sensor').isVisible(),true);
+  for(const viewport of[{width:390,height:844},{width:320,height:568},{width:844,height:390}]){
+    await mobilePage.setViewportSize(viewport);
+    const layout=await mobilePage.evaluate(()=>{
+      const sensor=document.getElementById('compass').getBoundingClientRect(),controls=document.getElementById('touch-controls').getBoundingClientRect();
+      const overlaps=sensor.left<controls.right&&sensor.right>controls.left&&sensor.top<controls.bottom&&sensor.bottom>controls.top;
+      return{fits:sensor.left>=0&&sensor.right<=innerWidth&&sensor.top>=0&&sensor.bottom<=innerHeight,overlaps};
+    });
+    assert.ok(layout.fits&&!layout.overlaps,JSON.stringify({viewport,layout}));
+    await mobilePage.screenshot({path:`test-results/29-sensor-mobile-${viewport.width}.png`});
+  }
+  await mobilePage.setViewportSize({width:390,height:844});
   assert.equal(await mobilePage.evaluate(()=>window.stillwater.diagnostics.quality),'low');
   const mobileStart=await mobilePage.evaluate(()=>window.stillwater.diagnostics.position[2]);
   const forwardButton=await mobilePage.locator('#touch-controls [data-key="KeyW"]').boundingBox();
@@ -321,6 +483,11 @@ try{
   await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:forwardButton.x+20,y:forwardButton.y+20}]});
   await mobilePage.waitForFunction(start=>window.stillwater.diagnostics.position[2]<start-.5,mobileStart);
   await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+  await mobilePage.tap('#map-button');
+  await mobilePage.locator('#lake-map').waitFor({state:'visible'});
+  await inspectChart(mobilePage,entrance[0],entrance[2],true);
+  assert.equal(await mobilePage.locator('#panel').evaluate(el=>el.scrollWidth>el.clientWidth),false,'map coordinates and entrance guidance fit on a phone');
+  await mobilePage.screenshot({path:'test-results/30-coordinate-map-mobile.png'});
   await mobileContext.close();
   console.log('PASS: touch swim controls move the player on an emulated phone');
   await page.evaluate(owned=>localStorage.setItem('stillwater-expedition-v1',JSON.stringify({credits:23,owned,collected:['shallows-0'],visited:['shallows'],coins:Array.from({length:10},(_,i)=>`coin-${i}`)})),EQUIPMENT.map(e=>e.id));
@@ -333,6 +500,74 @@ try{
   await page.reload();await page.waitForFunction(()=>window.stillwater?.diagnostics.models.loaded.length===3);
   assert.equal(await page.evaluate(()=>window.stillwater.diagnostics.credits),migrated.credits);
   console.log('PASS: actual legacy browser save migrates coin progress and suit access, persists reconstruction, and cannot farm rewards by reload');
+  await page.setViewportSize({width:1440,height:1000});
+  let history=profileFrom(null);
+  const finaleFrames=new Set();
+  for(const ending of ENDINGS){
+    await page.evaluate(saved=>localStorage.setItem('stillwater-expedition-v1',JSON.stringify(saved)),{...finalProgress,profile:history});
+    await page.reload();await page.locator('#loading').waitFor({state:'detached',timeout:60000});
+    await page.click('#dive-button');await page.evaluate(()=>window.stillwater.test.resume());
+    await place(DISCOVERIES.find(d=>d.id==='heart').position);
+    await page.keyboard.press('KeyI');
+    await page.click(`[data-ending="${ending.id}"]`);
+    await page.waitForFunction(()=>window.stillwater.diagnostics.finale?.progress>.12);
+    finaleFrames.add((await page.locator('#world').screenshot()).toString('base64'));
+    await page.screenshot({path:`test-results/ending-${ending.id}.png`});
+    if(ending.id==='voice'){
+      await page.reload();await page.locator('#loading').waitFor({state:'detached',timeout:60000});
+      await page.waitForFunction(()=>window.stillwater.diagnostics.finale?.id==='voice');
+      assert.equal(await page.evaluate(()=>window.stillwater.diagnostics.profile.rebirths),0,'an interrupted sequence is pending, not already rewarded');
+      await page.evaluate(()=>{
+        window.originalSave=Storage.prototype.setItem;
+        Storage.prototype.setItem=function(){throw new DOMException('Intentional full storage','QuotaExceededError');};
+      });
+      await page.click('#finale-skip');
+      assert.equal(await page.locator('#finale-save-error').isVisible(),true);
+      assert.equal(await page.evaluate(()=>window.stillwater.diagnostics.profile.rebirths),0);
+      await page.evaluate(()=>Storage.prototype.setItem=window.originalSave);
+    }
+    if(ending.id!=='reflection')await page.evaluate(()=>{document.getElementById('finale-skip').click();document.getElementById('finale-skip').click();});
+    await page.waitForFunction(count=>window.stillwater?.diagnostics.profile.rebirths===count&&!window.stillwater.diagnostics.finale,history.rebirths+1,{timeout:60000});
+    await page.locator('#loading').waitFor({state:'detached',timeout:60000});
+    const reborn=await page.evaluate(()=>window.stillwater.diagnostics);
+    assert.equal(reborn.credits,0);assert.deepEqual(reborn.owned,[]);assert.deepEqual(reborn.unlocks,[]);
+    assert.deepEqual(reborn.parts,[]);assert.deepEqual(reborn.inventory,[]);
+    assert.equal(reborn.cycle,history.rebirths+1);assert.notEqual(reborn.worldSeed,73129);
+    assert.ok(reborn.profile.evidence.includes('vale-found'));assert.ok(reborn.profile.endings.includes(ending.id));
+    assert.ok(reborn.position[1]>0&&Math.abs(reborn.position[2]-132)<1,'new run returns to camp');
+    history=reborn.profile;history.returning=false;
+    await page.evaluate(()=>window.stillwater.test.resume());
+    await page.keyboard.press('KeyN');
+    await page.click(`[data-replay="${ending.id}"]`);
+    await page.waitForFunction(()=>window.stillwater.diagnostics.finale?.replay===true);
+    await page.click('#finale-skip');
+    assert.equal(await page.evaluate(()=>window.stillwater.diagnostics.profile.rebirths),history.rebirths,'archived replay never rewards or resets a run');
+    await page.click('#close-panel');await page.evaluate(()=>window.stillwater.test.resume());
+  }
+  assert.equal(finaleFrames.size,ENDINGS.length,'different rendered scenes, not text variants');
+  assert.equal(history.rebirths,ENDINGS.length);assert.equal(history.endings.length,ENDINGS.length);
+  console.log('PASS: all registered distinct WebGL 1 finales, interrupted-sequence recovery, quota-error retry, exactly-once rebirths, full resets, regenerated worlds and unscored replays');
+  await page.emulateMedia({reducedMotion:'reduce'});await page.setViewportSize({width:390,height:844});
+  await page.keyboard.press('KeyN');await page.click('[data-replay="reflection"]');
+  await page.waitForFunction(()=>window.stillwater.diagnostics.finale?.replay);
+  assert.equal(await page.locator('#finale').evaluate(el=>el.scrollWidth>el.clientWidth),false);
+  const sceneClip={x:125,y:230,width:140,height:260};
+  const stillFrame=await page.screenshot({clip:sceneClip});
+  await page.waitForTimeout(600);
+  assert.deepEqual(await page.screenshot({clip:sceneClip}),stillFrame,'reduced motion stops camera movement and diver animation, excluding the moving HTML progress bar');
+  await page.screenshot({path:'test-results/ending-mobile-reduced-motion.png'});
+  await page.click('#finale-skip');assert.equal(await page.evaluate(()=>window.stillwater.diagnostics.profile.rebirths),ENDINGS.length);
+  console.log('PASS: reduced-motion ending replay and caption controls fit mobile');
+  const failedStartup=await browser.newPage({viewport:{width:390,height:844}});
+  await failedStartup.route('**/src/main.js*',route=>route.fulfill({status:200,contentType:'text/javascript',body:'throw new Error("Intentional startup failure");'}));
+  await failedStartup.goto(base);
+  await failedStartup.waitForFunction(()=>document.getElementById('loading')?.dataset.stage==='error');
+  assert.equal(await failedStartup.locator('#loading-retry').isVisible(),true);
+  assert.ok((await failedStartup.locator('#load-status').textContent()).includes('try again'));
+  assert.equal(await failedStartup.locator('#intro').isVisible(),false);
+  await failedStartup.screenshot({path:'test-results/00-loading-retry.png'});
+  await failedStartup.close();
+  console.log('PASS: startup failure keeps the loading screen readable and exposes a retry action');
   assert.deepEqual(errors,[],'Browser must not emit runtime / WebGL shader errors');
   console.log('PASS: no browser runtime or shader errors');
 }catch(error){

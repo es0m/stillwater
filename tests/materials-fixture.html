@@ -6,13 +6,14 @@
 <script type="module">
 import * as THREE from 'three';
 import { createAssetMaterials } from '/src/asset-materials.js';
-import { erodedBlockGeometry, airfoilGeometry } from '/src/asset-geometry.js';
+import { erodedBlockGeometry, airfoilGeometry, leafGeometry } from '/src/asset-geometry.js';
 import { createRelicModel, createPartModel } from '/src/treasure-models.js';
+import { animateKelp } from '/src/kelp-motion.js';
 const canvas=document.querySelector('canvas'),options={canvas,antialias:true,preserveDrawingBuffer:true};
 if(new URLSearchParams(location.search).get('webgl')==='1')options.context=canvas.getContext('webgl',options);
 const renderer=new THREE.WebGLRenderer(options);renderer.setSize(innerWidth,innerHeight);
 renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.2;
-const materials=createAssetMaterials({value:0});await materials.ready;
+const time={value:0},materials=createAssetMaterials(time);await materials.ready;
 const names=['limestone','marble','timber','bronze','alloy','silt','terrain'];
 const swatches=names.map(name=>materials.textured(name,'#ffffff',{textureScale:.65,metalness:name==='bronze'?.6:name==='alloy'?.4:0,roughness:.82}));
 function light(scene){
@@ -20,6 +21,51 @@ function light(scene){
   const sun=new THREE.DirectionalLight('#fff0d6',3);sun.position.set(-5,9,7);scene.add(sun);
 }
 window.materialsFixture={
+  runKelp(){
+    const scene=new THREE.Scene();scene.background=new THREE.Color(0);light(scene);
+    const camera=new THREE.OrthographicCamera(-7,7,13,-1,.1,50);camera.position.set(0,0,24);
+    const target=new THREE.WebGLRenderTarget(256,256),pixels=new Uint8Array(256*256*4);
+    const root=[0,0,0,12],dummy=new THREE.Object3D();
+    function instance(geometry,material,poses){
+      geometry.setAttribute('kelpRoot',new THREE.InstancedBufferAttribute(new Float32Array(poses.flatMap(()=>root)),4));
+      const mesh=new THREE.InstancedMesh(geometry,material,poses.length);mesh.frustumCulled=false;
+      poses.forEach(([p,s,q],i)=>{dummy.position.set(...p);dummy.scale.set(...s);dummy.rotation.set(0,0,q||0);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);});
+      scene.add(mesh);return mesh;
+    }
+    const stem=instance(new THREE.CylinderGeometry(.065,.065,12,8,24).translate(0,6,0),materials.kelpStem,[[[0,0,0],[1,1,1]]]);
+    const leaves=instance(leafGeometry(12),materials.kelp,[3,5,7,9,11].map((h,i)=>[[0,h,0],[.7,2.4,1],(i%2?1:-1)*1.1]));
+    const markers=instance(new THREE.BoxGeometry(.14,.14,.14),animateKelp(new THREE.MeshBasicMaterial({toneMapped:false}),time,materials.kelpDiver),[[[0,0,0],[1,1,1]],[[0,12,0],[1,1,1]]]);
+    markers.setColorAt(0,new THREE.Color('#ff00ff'));markers.setColorAt(1,new THREE.Color('#00ffff'));
+    function render(){renderer.setRenderTarget(target);renderer.render(scene,camera);renderer.readRenderTargetPixels(target,0,0,256,256,pixels);return pixels.slice();}
+    function centroid(bytes,tip){
+      let x=0,y=0,count=0;
+      for(let i=0;i<256*256;i++)if(bytes[i*4+2]>70&&(tip?bytes[i*4+1]>70&&bytes[i*4]<30:bytes[i*4]>70&&bytes[i*4+1]<30)){x+=i%256;y+=Math.floor(i/256);count++;}
+      if(!count)throw new Error('Kelp marker was not rendered');
+      return[x/count,y/count];
+    }
+    stem.visible=leaves.visible=false;
+    time.value=0;const start=render();
+    time.value=4;const end=render();
+    const rootMotion=Math.hypot(...centroid(start,false).map((v,i)=>v-centroid(end,false)[i]));
+    const tipMotion=Math.hypot(...centroid(start,true).map((v,i)=>v-centroid(end,true)[i]));
+    markers.visible=false;stem.visible=leaves.visible=true;
+    const color=render(),depthMaterials=[];
+    for(const mesh of[stem,leaves]){
+      const depth=new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking,side:mesh.material.side});
+      mesh.material.userData.animateDepth(depth);depthMaterials.push([mesh,mesh.material,depth]);mesh.material=depth;
+    }
+    const depth=render();let mismatch=0,coverage=0;
+    for(let i=0;i<256*256;i++){
+      const occupied=b=>b[i*4]+b[i*4+1]+b[i*4+2]>5;
+      const a=occupied(color),b=occupied(depth);if(a||b)coverage++;if(a!==b)mismatch++;
+    }
+    for(const [mesh,source,depth]of depthMaterials){mesh.material=source;depth.dispose();}
+    materials.kelpDiver.value.set(1,9,0,1);const wake=render();let wakePixels=0;
+    for(let i=0;i<color.length;i+=4)if(Math.abs(color[i]-wake[i])+Math.abs(color[i+1]-wake[i+1])+Math.abs(color[i+2]-wake[i+2])>30)wakePixels++;
+    materials.kelpDiver.value.w=0;
+    renderer.setRenderTarget(null);renderer.render(scene,camera);target.dispose();
+    return{rootMotion,tipMotion,coverage,depthMismatch:mismatch/Math.max(1,coverage),wakePixels,error:renderer.getContext().getError()};
+  },
   run(){
     const scene=new THREE.Scene();light(scene);
     const camera=new THREE.OrthographicCamera(-1,1,1,-1,.1,10);camera.position.z=3;

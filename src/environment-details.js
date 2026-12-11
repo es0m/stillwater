@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { rockGeometry, leafGeometry, spongeGeometry, coralGeometry, stalactiteGeometry, mountainGeometry } from './asset-geometry.js';
-import { random, noise, floorHeight, density, CAVES, REGIONS, smooth, nearEye, PUZZLE_GATES, PLANE, SANCTUARY, LANDMARKS, WORLD_BOTTOM, shorelineRadius } from './world-data.js';
-import { CHESTS, HOTSPOTS, makeMechanismParts } from './expedition.js';
+import { random, noise, floorHeight, density, CAVES, REGIONS, smooth, nearEye, PUZZLE_GATES, SLUICE_CHAMBER, PLANE, SANCTUARY, LANDMARKS, WORLD_BOTTOM, shorelineRadius } from './world-data.js';
+import { CHESTS, HOTSPOTS, DISCOVERIES, makeMechanismParts } from './expedition.js';
 const mechanismParts=makeMechanismParts();
 
 const TAU = Math.PI * 2, UP = new THREE.Vector3(0, 1, 0);
@@ -26,22 +26,26 @@ export function caveSurface(cave, x, z, direction) {
 }
 
 export function decorationClearance(x, y, z, relics = [], radius = 2.4) {
+  if(Math.hypot(...SLUICE_CHAMBER.center.map((v,i)=>([x,y,z][i]-v)/(SLUICE_CHAMBER.radius[i]+4)))<1)return false;
   if (CAVES.some(c => (c.id === 'maze' || c.id === 'vault') && Math.abs(x-c.center[0]) < c.radius[0]+4 && Math.abs(z-c.center[2]) < c.radius[2]+4)) return false;
   if (nearEye(x, z, 5)) return false;
   if(Math.abs(x-SANCTUARY.center[0])<24&&Math.abs(z-SANCTUARY.center[1])<26)return false;
   if(Math.hypot(x-PLANE.position[0],z-PLANE.position[2])<28)return false;
   if(Math.hypot(x-LANDMARKS.stone[0],z-LANDMARKS.stone[1])<32)return false;
   if(mechanismParts.some(p=>Math.hypot(x-p.position[0],y-p.position[1],z-p.position[2])<3))return false;
-  if ([...CHESTS, ...HOTSPOTS].some(o => Math.hypot(x-o.position[0],y-o.position[1],z-o.position[2]) < 5)) return false;
+  if ([...CHESTS, ...HOTSPOTS, ...DISCOVERIES].some(o => Math.hypot(x-o.position[0],y-o.position[1],z-o.position[2]) < 5)) return false;
   if (PUZZLE_GATES.some(g => Math.hypot(x-g.position[0],z-g.position[2]) < 10)) return false;
   if (Math.hypot((x - 34) / 11, (z + 37) / 17) < 1 && y < floorHeight(34, -37) + 17) return false;
   if (Math.hypot(x / 14, (z + 123) / 12) < 1 && y < -43) return false;
   if (REGIONS.some(r => Math.hypot(x - r.target[0], y - r.target[1], z - r.target[2]) < 4)) return false;
   if (relics.some(r => Math.hypot(x - r.position[0], y - r.position[1], z - r.position[2]) < radius)) return false;
   for (const c of CAVES) {
-    const a = new THREE.Vector3(...c.entrance), b = new THREE.Vector3(...c.center), p = new THREE.Vector3(x, y, z);
-    const axis = b.clone().sub(a), t = THREE.MathUtils.clamp(p.sub(a).dot(axis) / axis.lengthSq(), 0, 1);
-    if (new THREE.Vector3(x, y, z).distanceTo(a.addScaledVector(axis, t)) < 4.5) return false;
+    const path=[c.entrance,c.center];
+    for(let i=1;i<path.length;i++){
+      const a = new THREE.Vector3(...path[i-1]), b = new THREE.Vector3(...path[i]), p = new THREE.Vector3(x, y, z);
+      const axis = b.clone().sub(a), t = THREE.MathUtils.clamp(p.sub(a).dot(axis) / axis.lengthSq(), 0, 1);
+      if (new THREE.Vector3(x, y, z).distanceTo(a.addScaledVector(axis, t)) < 4.5) return false;
+    }
   }
   return true;
 }
@@ -49,9 +53,9 @@ export function decorationClearance(x, y, z, relics = [], radius = 2.4) {
 export function createEnvironmentDetails(scene, terrain, materials, relics) {
   const meshes = [], groups = new Map(), stats = {};
   const dummy = new THREE.Object3D(), tempColor = new THREE.Color();
-  function add(name, p, s, color, q = null, yaw = 0) {
+  function add(name, p, s, color, q = null, yaw = 0, root = null) {
     if (!groups.has(name)) groups.set(name, []);
-    groups.get(name).push({ p, s, color, q, yaw });
+    groups.get(name).push({ p, s, color, q, yaw, root });
     stats[name] = (stats[name] || 0) + 1;
   }
   function directionQuaternion(x, y, z, spin = 0) {
@@ -71,7 +75,9 @@ export function createEnvironmentDetails(scene, terrain, materials, relics) {
     }
     for (const items of buckets.values()) {
       if (thinning) items.sort((a, b) => detailPriority(a) - detailPriority(b));
-      const mesh = new THREE.InstancedMesh(geometry, material, items.length);
+      const kelp = !!items[0].root, instanceGeometry = kelp ? geometry.clone() : geometry;
+      if(kelp)instanceGeometry.setAttribute('kelpRoot',new THREE.InstancedBufferAttribute(new Float32Array(items.flatMap(v=>v.root)),4));
+      const mesh = new THREE.InstancedMesh(instanceGeometry, material, items.length);
       items.forEach((v, i) => {
         dummy.position.set(...v.p); dummy.scale.set(...v.s);
         dummy.quaternion.identity();
@@ -81,6 +87,7 @@ export function createEnvironmentDetails(scene, terrain, materials, relics) {
       });
       mesh.instanceMatrix.needsUpdate = true;
       mesh.computeBoundingSphere();
+      if(kelp)mesh.boundingSphere.radius+=Math.max(...items.map(v=>v.root[3]))*.35+2;
       mesh.userData = { distance, thinning, count: items.length };
       meshes.push(mesh); scene.add(mesh);
     }
@@ -127,14 +134,15 @@ export function createEnvironmentDetails(scene, terrain, materials, relics) {
     const strands = 2 + (kelpRng() > .7 ? 1 : 0), phase = kelpRng() * TAU;
     for (let strand = 0; strand < strands; strand++) {
       const a = phase + strand / strands * TAU, ox = Math.cos(a) * .35, oz = Math.sin(a) * .35;
-      add('kelpStems', [x + ox, y, z + oz], [h, h, h], '#c4cc97', null, a);
+      const root=[x+ox,y,z+oz,h];
+      add('kelpStems', [x + ox, y, z + oz], [h, h, h], '#c4cc97', null, a, root);
       const count = Math.floor(h * 2.7);
       for (let j = 0; j < count; j++) {
         const t = (j + .5) / count, angle = a + j * 2.399, length = (1 - t * .55) * (1.3 + kelpRng() * 1.8);
         const bendX = .035 * h * t * t, bendZ = .022 * h * Math.sin(t * 5) * t;
         const p = [x + ox + Math.cos(a) * bendX + Math.sin(a) * bendZ, y + h * t, z + oz - Math.sin(a) * bendX + Math.cos(a) * bendZ];
         add('kelpLeaves', p, [.24 + length * .17, length, 1], colors[Math.floor(kelpRng() * colors.length)],
-          directionQuaternion(Math.cos(angle), .35 + kelpRng() * .65, Math.sin(angle), kelpRng() * .7));
+          directionQuaternion(Math.cos(angle), .35 + kelpRng() * .65, Math.sin(angle), kelpRng() * .7),0,root);
       }
     }
   }

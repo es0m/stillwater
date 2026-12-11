@@ -130,9 +130,11 @@ test('each cave entrance has a continuous, swimmable passage to its chamber',()=
   const owned=EQUIPMENT.map(e=>e.id);
   for(const c of CAVES){
     assert.ok(density(...c.entrance)<-1);
-    const delta=c.exit.map((v,i)=>v-c.entrance[i]);
-    const end=swimStep(c.entrance,delta,owned,PUZZLE_GATES.map(g=>g.unlock));
-    assert.ok(Math.hypot(...end.map((v,i)=>v-c.exit[i]))<.01,c.id);
+    const path=c.approach?[c.entrance,c.approach,c.exit]:[c.entrance,c.exit];
+    for(let i=1;i<path.length;i++){
+      const end=swimStep(path[i-1],path[i].map((v,a)=>v-path[i-1][a]),owned,PUZZLE_GATES.map(g=>g.unlock));
+      assert.ok(Math.hypot(...end.map((v,a)=>v-path[i][a]))<.01,c.id);
+    }
   }
 });
 test('the five original region destinations remain connected through water',()=>{

@@ -1,5 +1,6 @@
 import { relicIdentity } from './relic-data.js';
-export const SEED = 73129;
+import { WORLD_SEED, CYCLE } from './cycle.js';
+export const SEED = WORLD_SEED;
 export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 export const lerp = (a, b, t) => a + (b - a) * t;
 export const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -84,13 +85,22 @@ export function floorHeight(x, z) {
   }
   return height;
 }
+export const SLUICE_CHAMBER = {
+  center: [-291,-82,-365.5], radius: [14,11,11],
+  corridor: [[-291,-82,-365.5],[-254,-82,-365.5]], tunnel: 7,
+};
 export const CAVES = [
   { id: 'cathedral', name: 'The Cathedral', center: [-94, -22, -9], radius: [24, 16, 29], entrance: [-68, -25, 4], exit: [-94, -22, -9], tunnel: 8, skylight: true },
   { id: 'hollow', name: 'The Lightless Hollow', center: [92, -42, -66], radius: [25, 17, 26], entrance: [64, -40, -48], exit: [92, -42, -66], tunnel: 8, skylight: false },
-  { id: 'maze', name: 'The Drowned Labyrinth', center: [-220, -82, -340], radius: [57, 29, 48], entrance: [-284, -82, -365.5], exit: [-254, -82, -365.5], tunnel: 7, skylight: false },
+  { id: 'maze', name: 'The Drowned Labyrinth', center: [-220, -82, -340], radius: [57, 29, 48], entrance: [-174, -82, -314.5], exit: [-186, -82, -314.5], tunnel: 7, skylight: false },
   { id: 'caverns', name: 'The Underlake', center: [90, -108, -375], radius: [72, 30, 58], entrance: [110, -82, -300], exit: [80, -108, -365], tunnel: 11, skylight: false },
   { id: 'vault', name: 'The Spiral Vault', center: [300, -112, -385], radius: [40, 25, 39], entrance: [259, -112, -402], exit: [283, -112, -402], tunnel: 7, skylight: false },
-];
+].map((c,i)=>({...c,radius:[c.radius[0],c.radius[1]+(CYCLE?Math.sin((SEED%997)*.17+i*2.7)*2.5:0),c.radius[2]],bounds:[
+  Math.min(c.center[0]-c.radius[0]-30,c.entrance[0]-c.tunnel),
+  Math.max(c.center[0]+c.radius[0]+30,c.entrance[0]+c.tunnel),
+  Math.min(c.center[2]-c.radius[2]-30,c.entrance[2]-c.tunnel),
+  Math.max(c.center[2]+c.radius[2]+30,c.entrance[2]+c.tunnel),
+]}));
 export const TUNNEL_NODES = [
   [-179,-82,-314.5,14],[-158,-84,-325,14],[-137,-87,-339,14],[-116,-90,-352,14],
   [-94,-93,-363,14],[-72,-96,-371,14],[-50,-99,-375,14],[-28,-102,-379,14],
@@ -109,6 +119,7 @@ export function tunnelPotential(x,y,z) {
   return Math.pow(field,.25);
 }
 export function makeMaze(width = 9, height = 7, seed = 1884, center = CAVES[2].center) {
+  seed=(seed+Math.imul(CYCLE,7919))>>>0;
   const cell = 8.5, rng = random(seed);
   const passages = Array.from({ length: width * height }, () => new Set());
   const stack = [0], seen = new Set(stack);
@@ -150,7 +161,7 @@ function capsule(x, y, z, a, b, r) {
 export function density(x, y, z, floor = floorHeight(x, z)) {
   let d = floor - y, cavity = -Infinity;
   for (const c of CAVES) {
-    if (Math.abs(x - c.center[0]) > c.radius[0] + 30 || Math.abs(z - c.center[2]) > c.radius[2] + 30) continue;
+    if (x<c.bounds[0]||x>c.bounds[1]||z<c.bounds[2]||z>c.bounds[3]) continue;
     // Blend the rock mass into the lakebed instead of leaving a sharp CSG crease.
     const warp=(noise(x*.06+y*.025,z*.06)-.5)*1.6;
     const body = ellipsoid(x+warp, y, z-warp*.7, [c.center[0], c.center[1] + 8, c.center[2]], [c.radius[0] + 10, c.radius[1] + 12, c.radius[2] + 10]);
@@ -160,6 +171,11 @@ export function density(x, y, z, floor = floorHeight(x, z)) {
     if (c.skylight) carve = Math.max(carve, capsule(x, y, z, c.center, [c.center[0] - 4, 25, c.center[2] - 3], 6));
     cavity = Math.max(cavity, carve);
     d = Math.min(d, -carve);
+  }
+  const chamber=SLUICE_CHAMBER;
+  if(x>chamber.center[0]-chamber.radius[0]&&x<chamber.corridor[1][0]+chamber.tunnel&&Math.abs(z-chamber.center[2])<chamber.radius[2]){
+    const carve=Math.max(ellipsoid(x,y,z,chamber.center,chamber.radius),capsule(x,y,z,...chamber.corridor,chamber.tunnel));
+    d=Math.min(d,-carve);
   }
   if (nearEye(x, z)) {
     const p = eyeProfile(x, z);
@@ -268,7 +284,7 @@ export const REGIONS = [
   { id: 'thermal', name: 'Ember Rift', short: 'Hydrothermal vents', depth: '88 - 124 m', color: '#efac72', number: '08', gear: 'suit', hazard: 'heat', target: [LANDMARKS.thermal[0],-109,LANDMARKS.thermal[1]], bounds: [58,30,52], description: 'Black smokers boil in the remote eastern rift. Expedition tanks and heat protection recommended.', fog: '#576248', murk: .027 },
   { id: 'frozen', name: 'Frostmere Basin', short: 'Freezing basin', depth: '55 - 82 m', color: '#a5dfea', number: '09', gear: 'rebreather', hazard: 'cold', target: [LANDMARKS.frozen[0],-69,LANDMARKS.frozen[1]], bounds: [55,29,52], description: 'A freezing spring has grown blue crystals around a lost survey cache in the western arm.', fog: '#427a91', murk: .018 },
   { id: 'radiation', name: 'The Silent Works', short: 'Radioactive works', depth: '46 - 74 m', color: '#c4df78', number: '10', gear: 'rebreather', hazard: 'radiation', target: [LANDMARKS.radiation[0],-59,LANDMARKS.radiation[1]], bounds: [53,27,50], description: 'An industrial ruin in the eastern inlet. Repair the survey beacon; do not linger unshielded.', fog: '#44724d', murk: .033 },
-  { id: 'maze', name: 'The Drowned Labyrinth', short: 'Stone labyrinth', depth: '60 - 112 m', color: '#c5b498', number: '11', gear: 'lamp', target: MAZE.point(0), description: 'The old sluice needs a crank. Beyond it: a true maze with one continuous route.', fog: '#263c4b', murk: .022 },
+  { id: 'maze', name: 'The Drowned Labyrinth', short: 'Stone labyrinth', depth: '60 - 112 m', color: '#c5b498', number: '11', gear: 'lamp', target: MAZE.point(0), description: 'Enter from the Underlake. Follow the branching maze to the sealed sluice; its only crank socket is inside.', fog: '#263c4b', murk: .022 },
   { id: 'caverns', name: 'The Underlake', short: 'Great cave system', depth: '78 - 140 m', color: '#a899cf', number: '12', gear: 'suit', target: [...CAVES[3].center], description: 'Vast northern chambers and flowing stone tunnels. The last expedition log is here.', fog: '#1e354f', murk: .019 },
   { id: 'vault', name: 'The Spiral Vault', short: 'Second stone maze', depth: '87 - 139 m', color: '#b7c9a8', number: '13', gear: 'suit', target: MAZES[1].point(0), description: 'A second branching maze beyond the great cavern. Every turn belongs to the same lake.', fog: '#2c4850', murk: .020 },
 ];
@@ -293,7 +309,8 @@ export const OXYGEN_TANKS=[
   {id:'tank-twin',name:'Twin 12 L tanks',liters:24,cost:9,requires:['tank-reef','rebreather'],color:'#8cb7dc',symbol:'&#9675;',description:'Three times the starter supply. Recommended for remote basins and the sanctuary.'},
   {id:'tank-expedition',name:'Expedition twin 18 L tanks',liters:36,cost:16,requires:['tank-twin','deep-suit'],color:'#d7b85b',symbol:'&#9675;',description:'4.5 times the starter supply. Extended reserves for the deep cave network.'},
 ];
-export const SHOP_EQUIPMENT=[EQUIPMENT[0],DIVING_SUITS[0],OXYGEN_TANKS[0],EQUIPMENT[1],DIVING_SUITS[1],OXYGEN_TANKS[1],EQUIPMENT[2],EQUIPMENT[3],OXYGEN_TANKS[2],...PROTECTION];
+export const MAGNET_SENSOR={id:'magnet-sensor',name:'Magnetic fragment sensor',cost:6,requires:['fins'],symbol:'&#8745;',description:'Automatically tracks the nearest missing mechanism fragment within 65 m underwater. Follow its bearing, signal strength and depth cue. Magnetic signals pass through rock: find a safe, unlocked route.'};
+export const SHOP_EQUIPMENT=[EQUIPMENT[0],DIVING_SUITS[0],OXYGEN_TANKS[0],MAGNET_SENSOR,EQUIPMENT[1],DIVING_SUITS[1],OXYGEN_TANKS[1],EQUIPMENT[2],EQUIPMENT[3],OXYGEN_TANKS[2],...PROTECTION];
 export function oxygenTank(owned){return [...OXYGEN_TANKS].reverse().find(t=>owned.includes(t.id))||{id:'starter-tank',name:'Shore 8 L tank',liters:8,color:'#d4a077'};}
 export function oxygenUse(owned,depth,boosting,dt){
   if(depth<=.8)return 0;
@@ -309,6 +326,7 @@ export function equipmentReady(gear, owned) {
 }
 export function regionAt(x, y, z) {
   if (y > -2) return REGIONS[0];
+  if(Math.hypot(...SLUICE_CHAMBER.center.map((v,i)=>([x,y,z][i]-v)/(SLUICE_CHAMBER.radius[i]+2)))<1.12)return REGIONS.find(r=>r.id==='maze');
   for (const c of CAVES) if (Math.hypot((x - c.center[0]) / (c.radius[0] + 2), (y - c.center[1]) / (c.radius[1] + 2), (z - c.center[2]) / (c.radius[2] + 2)) < 1.12) return REGIONS.find(r => r.id === c.id);
   if(tunnelPotential(x,y,z)>1)return REGIONS.find(r=>r.id==='caverns');
   for (const r of REGIONS) if (r.bounds && Math.hypot(...r.target.map((v,i) => ([x,y,z][i] - v) / r.bounds[i])) < 1) return r;
@@ -324,11 +342,12 @@ export function canEnter(region, owned) {
 }
 export function lightAt(x, y, z, daylight) {
   const c = CAVES.find(c => Math.hypot((x - c.center[0]) / c.radius[0], (y - c.center[1]) / c.radius[1], (z - c.center[2]) / c.radius[2]) < 1);
-  const cave = c ? (c.skylight ? .48 : .035) : tunnelPotential(x,y,z)>1 ? .035 : 1;
+  const sealed=x<-250&&Math.abs(z-SLUICE_CHAMBER.center[2])<14&&Math.abs(y-SLUICE_CHAMBER.center[1])<14;
+  const cave = c ? (c.skylight ? .48 : .035) : sealed||tunnelPotential(x,y,z)>1 ? .035 : 1;
   return .025 + daylight * Math.exp(-Math.max(0, -y) * .028) * cave;
 }
 export function makeRelics() {
-  const rng = random(876);
+  const rng = random(876+Math.imul(CYCLE,1013));
   const relics = [];
   for (let region = 0; region < REGIONS.length; region++) {
     const r = REGIONS[region], count = region === 0 ? 12 : 10;

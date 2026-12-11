@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { random, noise, smooth, lerp } from './world-data.js';
+import { animateKelp } from './kelp-motion.js';
 
 function texture(canvas, repeatX = 1, repeatY = 1) {
   const map = new THREE.CanvasTexture(canvas);
@@ -10,6 +11,7 @@ function texture(canvas, repeatX = 1, repeatY = 1) {
 }
 
 export function createAssetMaterials(time) {
+  const kelpDiver = { value: new THREE.Vector4(0, 0, 0, 0) };
   const textureStatus={loaded:[],failed:[]},maps={},loads=[],loader=new THREE.TextureLoader();
   function placeholder(rgb){
     const map=new THREE.DataTexture(new Uint8Array([...rgb,255]),1,1);
@@ -101,7 +103,7 @@ export function createAssetMaterials(time) {
     const terrain=finish==='terrain',image=finish?maps[terrain?'silt':finish]:null;
     material.extensions = { derivatives: true };
     material.userData.finish=finish;
-    material.customProgramCacheKey=()=>`stillwater-surface-v3-${finish||'procedural'}`;
+    material.customProgramCacheKey=()=>`stillwater-surface-v4-${finish||'procedural'}`;
     material.onBeforeCompile = shader => {
       shader.uniforms.uSurface = { value: surface };
       shader.uniforms.uOrganicBump = { value: microBump };
@@ -157,6 +159,16 @@ export function createAssetMaterials(time) {
             float encrust=smoothstep(.57,.76,organicMacro.g+organicGrain.g*.15)*smoothstep(-.2,.7,vOrganicNormal.y)*(1.-smoothstep(-.5,1.,vOrganicWorld.y));
             finishColor=mix(finishColor,finishColor*vec3(.76,.88,.68),encrust*.3);
           `:''}
+          ${finish==='bronze'?`
+            float patina=smoothstep(.42,.74,organicMacro.g*.7+finishDetail.r*.3);
+            finishColor=mix(finishColor,finishColor*vec3(.56,.91,.81),patina*.38);
+          `:''}
+          ${finish==='marble'?`
+            float veinPhase=vOrganicWorld.y*2.7+organicMacro.r*9.+organicGrain.g*2.;
+            float veinWidth=max(fwidth(veinPhase),.025);
+            float mineralVein=(1.-smoothstep(.055,.055+veinWidth,abs(sin(veinPhase))))*(1.-smoothstep(.25,1.2,veinWidth));
+            finishColor=mix(finishColor,finishColor*vec3(.68,.75,.73),mineralVein*.3);
+          `:''}
           diffuseColor.rgb*=finishLinear(finishColor)*(.92+organicGrain.g*.16);
         `:`
           diffuseColor.rgb *= .82 + organicGrain.r * .18 + organicMacro.g*.12;
@@ -165,8 +177,10 @@ export function createAssetMaterials(time) {
         `}
       `).replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
         ${image?'roughnessFactor=clamp(roughnessFactor*(.65+finishDetail.g*.55),.08,1.);':''}
+        ${finish==='bronze'?'roughnessFactor=mix(roughnessFactor*.68,.94,patina);':''}
       `).replace('#include <metalnessmap_fragment>',`#include <metalnessmap_fragment>
         ${image?'metalnessFactor*=finishDetail.b;':''}
+        ${finish==='bronze'?'metalnessFactor*=1.-patina*.85;':''}
       `).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         float detailFootprint=max(length(dFdx(vOrganicWorld)),length(dFdy(vOrganicWorld)))*${image?'uFinishScale':'1.'};
         float detailFade=1.-smoothstep(.008,.065,detailFootprint);
@@ -180,23 +194,37 @@ export function createAssetMaterials(time) {
     return material;
   }
   const textured=(finish,color='#ffffff',options={})=>organic(color,{finish,...options});
-  function plant(color, options = {}) {
+  function plant(color, options = {}, kelp = false) {
     const material = new THREE.MeshStandardMaterial({ color, roughness: .76, side: THREE.DoubleSide, ...options });
-    material.onBeforeCompile = shader => {
+    material.extensions = { derivatives: true };
+    material.customProgramCacheKey = () => 'stillwater-plant-v2';
+    const animateBlade = shader => {
       shader.uniforms.uPlantTime = time;
-      shader.vertexShader = 'uniform float uPlantTime; varying vec2 vPlantUv; varying float vPlantPhase;\n' + shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+      shader.vertexShader = 'uniform float uPlantTime;\n' + shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+        float plantPhase = instanceMatrix[3].x*.31 + instanceMatrix[3].z*.23;
+        transformed.x += sin(uPlantTime*.62 + plantPhase + position.y*2.7) * position.y*.13;
+        transformed.z += cos(uPlantTime*.43 + plantPhase + position.y*3.1) * position.y*.075;
+        ${kelp?'transformed.z += sin(position.y*10.+plantPhase+uPlantTime*.9)*abs(position.x)*position.y*.13;':''}
+      `);
+    };
+    material.onBeforeCompile = shader => {
+      animateBlade(shader);
+      shader.vertexShader = 'varying vec2 vPlantUv; varying float vPlantPhase;\n' + shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
         vPlantUv = uv;
         vPlantPhase = instanceMatrix[3].x*.31 + instanceMatrix[3].z*.23;
-        transformed.x += sin(uPlantTime*.62 + vPlantPhase + position.y*2.7) * position.y*.13;
-        transformed.z += cos(uPlantTime*.43 + vPlantPhase + position.y*3.1) * position.y*.075;
       `);
       shader.fragmentShader = 'varying vec2 vPlantUv; varying float vPlantPhase;\n' + shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
-        float leafRib = exp(-abs(vPlantUv.x-.5)*65.);
-        float vein = pow(max(0.,cos(vPlantUv.y*115.+abs(vPlantUv.x-.5)*38.)),14.);
+        float ribWidth=max(.015,fwidth(vPlantUv.x)*1.5);
+        float leafRib=1.-smoothstep(0.,ribWidth,abs(vPlantUv.x-.5));
+        float veinPhase=vPlantUv.y*78.-abs(vPlantUv.x-.5)*25.;
+        float veinAA=max(.025,fwidth(veinPhase));
+        float vein=(1.-smoothstep(.1,.1+veinAA,abs(sin(veinPhase))))*(1.-smoothstep(.35,1.5,veinAA));
         float edge = pow(abs(vPlantUv.x-.5)*2.,3.);
         float shade = .68 + sin(vPlantPhase*1.7)*.12 + vPlantUv.y*.28 + edge*.25;
         diffuseColor.rgb *= shade;
         diffuseColor.rgb += vec3(.09,.13,.035)*(leafRib*.65+vein*.22);
+      `).replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
+        roughnessFactor=clamp(roughnessFactor+edge*.12+vein*.08,.32,.94);
       `).replace('#include <lights_fragment_end>',`#include <lights_fragment_end>
         #if NUM_DIR_LIGHTS > 0
           float throughLeaf=pow(max(0.,-dot(normal,directionalLights[0].direction)),2.);
@@ -204,18 +232,25 @@ export function createAssetMaterials(time) {
         #endif
       `);
     };
+    if(kelp){
+      animateKelp(material,time,kelpDiver);
+      material.userData.animateDepth=depth=>{
+        depth.onBeforeCompile=animateBlade;
+        animateKelp(depth,time,kelpDiver);
+      };
+    }
     return material;
   }
   return {
-    surface, organic, textured, plant, ready, textureStatus,
+    surface, organic, textured, plant, ready, textureStatus, kelpDiver,
     rock: textured('limestone','#b4c0b9',{textureScale:.33,microBump:.045}),
     rubble: textured('limestone','#e2dfcb',{textureScale:.65,microBump:.035}),
     wood: textured('timber','#efe8d8',{textureScale:.65,microBump:.018}),
     darkWood: textured('timber','#8d8777',{textureScale:.65,microBump:.025}),
     bark: new THREE.MeshStandardMaterial({ map: bark, bumpMap: bark, bumpScale: .17, roughness: .97 }),
     needles: plant('#ffffff', { map: needleMap, alphaTest: .35, alphaToCoverage: true }),
-    kelp: plant('#d9dfb6'),
-    kelpStem: new THREE.MeshStandardMaterial({ color: '#859450', roughness: .85 }),
+    kelp: plant('#d9dfb6', {roughness:.48}, true),
+    kelpStem: animateKelp(new THREE.MeshStandardMaterial({ color: '#859450', roughness: .65 }), time, kelpDiver),
     grass: plant('#c1d5b6'),
     coral: organic('#ffffff', { vertexColors: true, roughness: .86 }),
     sponge: organic('#ffffff', { vertexColors: true, roughness: .93, microBump: .025 }),

@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Finale rendering fixture</title><link rel="icon" href="/favicon.svg"><style>body{margin:0;background:#000}canvas{display:block;width:960px;height:640px}</style></head>
+<body>
+<canvas id="scene" width="960" height="640"></canvas>
+<script type="module">
+import * as THREE from 'three';
+import { createAssetMaterials } from '../src/asset-materials.js';
+import { createFinaleScene } from '../src/finale-scene.js';
+const canvas=document.getElementById('scene'),options={canvas,antialias:true,preserveDrawingBuffer:true};
+if(new URLSearchParams(location.search).get('webgl')==='1')options.context=canvas.getContext('webgl',options);
+const renderer=new THREE.WebGLRenderer(options);renderer.setSize(960,640,false);renderer.toneMapping=THREE.ACESFilmicToneMapping;
+const materials=createAssetMaterials({value:0});await materials.ready;
+const finale=createFinaleScene(materials);
+let previous=null;
+window.finaleFixture={
+  render(id,p,reduced=false){
+    finale.render(renderer,id,p,reduced);
+    const gl=renderer.getContext(),pixels=new Uint8Array(960*640*4);gl.readPixels(0,0,960,640,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+    let black=0,white=0,lit=0,maxDelta=0,totalDelta=0,changed=0;
+    for(let i=0;i<pixels.length;i+=4){
+      if(Math.max(pixels[i],pixels[i+1],pixels[i+2])<25)black++;
+      if(Math.min(pixels[i],pixels[i+1],pixels[i+2])>235)white++;
+      if(Math.max(pixels[i],pixels[i+1],pixels[i+2])>150)lit++;
+      if(previous){
+        let delta=0;
+        for(let c=0;c<3;c++){const d=Math.abs(pixels[i+c]-previous[i+c]);delta=Math.max(delta,d);totalDelta+=d;}
+        maxDelta=Math.max(maxDelta,delta);if(delta>2)changed++;
+      }
+    }
+    previous=pixels;
+    return {black:black/(960*640),white:white/(960*640),lit,maxDelta,meanDelta:totalDelta/(960*640*3),changedFraction:changed/(960*640),error:gl.getError(),webgl:renderer.capabilities.isWebGL2?2:1,triangles:renderer.info.render.triangles};
+  },
+};
+</script>
+</body>
+</html>

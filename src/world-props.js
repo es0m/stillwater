@@ -2,10 +2,12 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { rockGeometry, spongeGeometry, coralGeometry, erodedBlockGeometry, airfoilGeometry, airfoilPoint } from './asset-geometry.js';
-import { AZURE_EYE, PUZZLE_GATES, floorHeight, eyeProfile, random, fbm, standingStoneLayout, SANCTUARY, SANCTUARY_STEPS, PLANE, DIVING_SUITS, EQUIPMENT, OXYGEN_TANKS, LANDMARKS, makeRelics } from './world-data.js';
-import { CHESTS, HOTSPOTS, STURGEON, makeMechanismParts } from './expedition.js';
+import { AZURE_EYE, PUZZLE_GATES, SLUICE_CHAMBER, MAZE, supportBelow, floorHeight, eyeProfile, random, fbm, standingStoneLayout, SANCTUARY, SANCTUARY_STEPS, PLANE, DIVING_SUITS, EQUIPMENT, OXYGEN_TANKS, LANDMARKS, makeRelics } from './world-data.js';
+import { CHESTS, HOTSPOTS, DISCOVERIES, STURGEON, makeMechanismParts } from './expedition.js';
 import { MECHANISMS } from './relic-data.js';
 import { createPartModel, createRestoredMechanism } from './treasure-models.js';
+import { createSealedGate, createValeModel, createHeartModel, createDiverEcho, createDrainPlug, createForbiddenLever, createResetConsole } from './mystery-models.js';
+import { CONSEQUENCE, CYCLE } from './cycle.js';
 
 const UP = new THREE.Vector3(0,1,0), TAU = Math.PI*2;
 
@@ -48,7 +50,7 @@ export function createWorldProps(scene, m) {
     const ctx=canvas.getContext('2d'); ctx.fillStyle='#153830'; ctx.fillRect(0,0,512,192);
     ctx.strokeStyle=color; ctx.lineWidth=7; ctx.strokeRect(10,10,492,172);
     ctx.fillStyle=color; ctx.textAlign='center'; ctx.font='600 35px sans-serif';
-    text.split('\n').forEach((line,i)=>ctx.fillText(line,256,77+i*48));
+    text.split('\n').forEach((line,i)=>ctx.fillText(line,256,77+i*48,460));
     const map=new THREE.CanvasTexture(canvas); map.colorSpace=THREE.SRGBColorSpace;
     const panel=new THREE.Mesh(new THREE.PlaneGeometry(5.5,2.1),new THREE.MeshStandardMaterial({map,side:THREE.DoubleSide,roughness:.7}));
     panel.position.set(...p); panel.rotation.y=rotation; a.high.add(panel);
@@ -266,20 +268,77 @@ export function createWorldProps(scene, m) {
     scene.add(lod);chests.set(chest.id,{lod,hinge});
   }
   for(const gate of PUZZLE_GATES){
-    const root=new THREE.Group();root.position.set(...gate.position);
-    const alongX=gate.size[0]>gate.size[2],width=alongX?gate.size[0]:gate.size[2];
-    for(let i=-width/2;i<=width/2;i+=1.2){
-      const bar=new THREE.Mesh(new THREE.CylinderGeometry(.17,.17,gate.size[1],10),rust);
-      bar.position.set(alongX?i:0,0,alongX?0:i);root.add(bar);
-    }
-    for(const y of[-gate.size[1]/2+1,gate.size[1]/2-1]){
-      const cross=new THREE.Mesh(new THREE.BoxGeometry(alongX?width:1,.45,alongX?1:width),m.metal);cross.position.y=y;root.add(cross);
-    }
+    const root=createSealedGate(gate,m);root.userData.open=0;
     scene.add(root);gates.set(gate.id,root);
+  }
+  const vale=DISCOVERIES.find(d=>d.id==='vale'),remains=area([vale.position[0],vale.position[1]-1.4,vale.position[2]],9);
+  const skeleton=createValeModel(m);
+  const northFloor=supportBelow(vale.position[0],vale.position[2]-2,vale.position[1]+3),southFloor=supportBelow(vale.position[0],vale.position[2]+2,vale.position[1]+3);
+  skeleton.rotation.x=-Math.atan2(southFloor-northFloor,4);skeleton.position.y=.15;remains.high.add(skeleton);
+  sign(remains,'DR. M. VALE\nFINAL SURVEY',[1.3,.5,.4],'#dfc99a');
+  remains.high.children.at(-1).scale.setScalar(.11);
+  const recorder=new THREE.Mesh(new RoundedBoxGeometry(.22,.12,.35,3,.025),rust);recorder.position.set(.9,.15,.6);remains.high.add(recorder);
+  const amber=new THREE.PointLight('#ffd18c',3,8,1.5);amber.position.set(.9,.45,.6);remains.high.add(amber);
+  const line=new THREE.CatmullRomCurve3([[0,.12,1],[.5,.1,1.8],[-.4,.09,2.4],[.4,.1,2.6],[1.2,.12,2.1]].map(p=>new THREE.Vector3(...p)));
+  remains.high.add(new THREE.Mesh(new THREE.TubeGeometry(line,32,.018,6,false),m.brass));
+  const chamber=area(SLUICE_CHAMBER.center,20),heart=createHeartModel(m);
+  heart.position.set(-2,0,0);heart.rotation.y=Math.PI/2;chamber.high.add(heart);
+  sign(chamber,'STILLWATER / MIMICRY TRIAL\nDO NOT RETURN THE SIGNAL',[2,4,0],'#a0d8dd',Math.PI/2);
+  for(const z of[-5,5]){
+    box(chamber,[-3,-7,z],[13,.6,.8],m.metal);
+    add(chamber,cylinderGeo,rust,[-4,-3,z],[.4,8,.4]);
+    for(let y=-6;y<=0;y+=1)add(chamber,new THREE.TorusGeometry(.45,.06,8,20),m.brass,[-4,y,z],[1,1,1],[0,0,Math.PI/2]);
+  }
+  const chamberGears=new THREE.Group();chamberGears.position.set(1,-5.7,3);chamber.high.add(chamberGears);
+  for(let i=0;i<3;i++){const restored=createRestoredMechanism(m);restored.position.x=i*.9;restored.scale.setScalar(.7);chamberGears.add(restored);}
+  const glass=new THREE.Mesh(new THREE.BoxGeometry(.2,5,4),m.metal);glass.position.set(-2,0,-7);chamber.high.add(glass);
+  const echo=createDiverEcho(m);echo.scale.setScalar(1.2);echo.rotation.y=Math.PI/2;echo.position.set(-1,-1,-6.5);chamber.high.add(echo);
+  const plug=createDrainPlug(m);plug.position.set(1,-7,-3);chamber.high.add(plug);
+  const forbidden=createForbiddenLever(m);forbidden.position.set(5,0,-5);forbidden.rotation.y=Math.PI/2;chamber.high.add(forbidden);
+  sign(chamber,'DO NOT PULL\nGEOLOGICAL CONTAINMENT',[5,2,-5],'#ffd398',Math.PI/2);
+  chamber.high.children.at(-1).scale.setScalar(.5);
+  const reset=createResetConsole(m);reset.position.set(5,0,5);reset.rotation.y=Math.PI/2;chamber.high.add(reset);
+  sign(chamber,'RESET',[5,1.3,5],'#ffd398',Math.PI/2);chamber.high.children.at(-1).scale.setScalar(.3);
+  sign(chamber,'this will reset your stats,\nyour player will start all over again',[5,-1,5],'#d7dfad',Math.PI/2);
+  chamber.high.children.at(-1).scale.setScalar(.4);
+  add(chamber,new THREE.TorusGeometry(.8,.09,12,48),m.brass,[4,3,-4],[1,1,1],[0,Math.PI/2,0]);
+  const anchor=new THREE.Mesh(new THREE.SphereGeometry(.55,32,24),new THREE.MeshBasicMaterial({color:'#000000'}));anchor.position.set(4,3,-4);chamber.high.add(anchor);
+  const chamberLight=new THREE.PointLight('#6bd7e8',0,24,1.5);chamberLight.position.set(0,1,0);chamber.high.add(chamberLight);
+  const consequenceProps=new THREE.Group();scene.add(consequenceProps);
+  if(CYCLE){
+    if(CONSEQUENCE.ending==='reflection'){
+      const guide=createDiverEcho(m);guide.position.set(...MAZE.point(62));guide.scale.setScalar(.6);consequenceProps.add(guide);
+    }else if(CONSEQUENCE.ending==='rewind'){
+      const relic=createRestoredMechanism(m);relic.position.set(3,3,144);consequenceProps.add(relic);
+    }else if(['drain','rupture','reset','singularity'].includes(CONSEQUENCE.ending)){
+      const x=24,z=153,y=floorHeight(x,z)+1;
+      if(CONSEQUENCE.ending==='drain'){
+        const washedUp=createDrainPlug(m);washedUp.scale.setScalar(.4);washedUp.position.set(x,y,z);washedUp.rotation.z=.25;consequenceProps.add(washedUp);
+      }else if(CONSEQUENCE.ending==='rupture'){
+        const broken=createForbiddenLever(m);broken.position.set(x,y,z);broken.rotation.z=.65;broken.userData.handle.rotation.x=-1.5;consequenceProps.add(broken);
+      }else if(CONSEQUENCE.ending==='reset'){
+        const remembered=area([x,y,z],8),console=createResetConsole(m);remembered.high.add(console);
+        sign(remembered,'I REMEMBER YOU',[0,1.25,0]);remembered.high.children.at(-1).scale.setScalar(.35);
+      }else{
+        const lens=new THREE.Mesh(new THREE.SphereGeometry(.55,32,24),new THREE.MeshBasicMaterial({color:'#000000'}));lens.position.set(x,y+1,z);consequenceProps.add(lens);
+        for(let i=0;i<12;i++){
+          const a=i/12*TAU,stone=new THREE.Mesh(rubble,limestone);stone.scale.setScalar(.13);
+          stone.position.set(x+Math.cos(a)*2,y-.7,z+Math.sin(a)*2);consequenceProps.add(stone);
+        }
+      }
+    }else{
+      for(let i=0;i<7;i++){
+        const beacon=new THREE.Mesh(new THREE.SphereGeometry(.25,16,12),CONSEQUENCE.ending==='containment'?glow:blue);
+        beacon.position.set(...(CONSEQUENCE.ending==='voice'?MAZE.point((i*9)%63):[15+i*2,-7-i,112-i*4]));consequenceProps.add(beacon);
+      }
+      if(CONSEQUENCE.ending==='invitation'){
+        const watcher=createHeartModel(m);watcher.scale.setScalar(.7);watcher.position.set(23,-17,103);consequenceProps.add(watcher);
+      }
+    }
   }
   const mechanisms=new Map();
   for(const h of HOTSPOTS){
-    const root=new THREE.Group();root.position.set(...h.position);
+    const root=new THREE.Group();root.position.set(...h.position);root.rotation.y=h.yaw||0;
     const pedestal=new THREE.Mesh(new THREE.CylinderGeometry(.9,1.2,2,24),rust);pedestal.position.y=-.4;root.add(pedestal);
     const ring=new THREE.Mesh(new THREE.TorusGeometry(.9,.13,12,40),h.item==='sun-disc'?m.brass:m.metal);ring.position.z=.45;root.add(ring);
     for(let i=0;i<4;i++){const spoke=new THREE.Mesh(new THREE.BoxGeometry(.1,1.65,.12),m.brass);spoke.rotation.z=i*Math.PI/4;spoke.position.z=.45;root.add(spoke);}
@@ -383,7 +442,7 @@ export function createWorldProps(scene, m) {
   return {
     parts, sturgeon,
     get streaming(){return {visibleAreas:areas.filter(a=>a.root.visible).length,lowAreas:areas.filter(a=>a.root.visible&&a.root.getCurrentLevel()>0).length};},
-    update(time,camera,state,lowQuality){
+    update(time,camera,state,lowQuality,dt=0){
       const submerged=camera.position.y<-.3,range=lowQuality?105:155;
       for(const a of areas){
         a.root.visible=camera.position.distanceTo(a.root.position)<range+a.radius || (!submerged&&a===eye);
@@ -399,7 +458,20 @@ export function createWorldProps(scene, m) {
         lod.visible=camera.position.distanceToSquared(lod.position)<145**2;
         hinge.rotation.x=state.opened.includes(id)?-1.25:0;lod.update(camera);
       }
-      for(const gate of PUZZLE_GATES)gates.get(gate.id).visible=!state.unlocks.includes(gate.unlock);
+      for(const gate of PUZZLE_GATES){
+        const root=gates.get(gate.id),target=state.unlocks.includes(gate.unlock)?1:0;
+        root.userData.open=THREE.MathUtils.damp(root.userData.open,target,2.8,dt);
+        for(const leaf of root.userData.doors)leaf.position[root.userData.axis]=leaf.userData.side*(root.userData.width/4+root.userData.open*root.userData.width*.55);
+      }
+      const revealed=state.unlocks.includes('sluice-open');
+      chamber.root.visible=chamber.root.visible&&revealed;
+      chamberLight.intensity=revealed?15+Math.max(0,Math.sin(time*2.7))*6:0;
+      heart.userData.iris.rotation.z=Math.sin(time*.22)*.08;
+      heart.userData.iris.scale.setScalar(1+Math.sin(time*.9)*.025);
+      chamberGears.rotation.y=time*.12;
+      amber.intensity=2+Math.sin(time*1.3)*.6;
+      consequenceProps.visible=CYCLE>0;
+      for(const child of consequenceProps.children)if(child.isMesh)child.scale.setScalar(.8+Math.sin(time*2.5)*.2);
       for(const h of HOTSPOTS)mechanisms.get(h.id).ring.rotation.z=state.unlocks.includes(h.unlock)?time*.25:0;
       sturgeon.position.set(STURGEON.center[0]+Math.cos(time*.065)*STURGEON.radius,STURGEON.center[1]+Math.sin(time*.15),STURGEON.center[2]+Math.sin(time*.065)*STURGEON.radius);
       sturgeon.rotation.y=-time*.065-Math.PI/2;tail.rotation.y=Math.sin(time*1.8)*.19;
