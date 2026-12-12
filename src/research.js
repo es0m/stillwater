@@ -148,7 +148,7 @@ export function createResearch({state,commit=()=>true,field=()=>-Infinity,now=()
   }
   function movement(underwater,boosting=false){
     const towing=cargo.some(a=>a.definition.large),powered=!powerBlocked&&underwater&&state.owned.includes('dive-scooter')&&(state.research.powered||towing)&&state.research.scooterCharge+scooterBudget>0;
-    const base=powered?(towing?6:16):underwater&&state.owned.includes('fast-fins')?13:state.owned.includes('fins')?10:7;
+    const base=towing&&!powered?0:powered?(towing?6:16):underwater&&state.owned.includes('fast-fins')?13:state.owned.includes('fins')?10:7;
     return {powered,towing,speed:base*(boosting?(powered?1.15:1.7):1)*(towing?1:Math.max(.7,1-cargo.length*.08)),drain:powered?(boosting?1.4:1)/(towing?280:500):0};
   }
   function tick(dt,{position,moving=false,lamp=false,boosting=false,indoors=false}){

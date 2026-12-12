@@ -55,7 +55,8 @@ test('three small specimens fill the transport net and cannot respawn while stil
   r.release();tick(.1);assert.ok(animals.slice(0,3).every(a=>a.phase==='active'));
 });
 test('large animals need charged powered transport, towing is slower and reserves persist before use',()=>{
-  const {state,r,tick}=setup({owned:['tether-harpoon']});
+  let allow=true;
+  const {state,r,tick}=setup({owned:['tether-harpoon'],commit:()=>allow});
   const big=r.add({id:'keeper',type:'sturgeon',position:()=>[10,-5,0],hitRadius:2});
   for(let i=0;i<3;i++){r.strike([10,-5,4],[0,0,-1]);tick(2.9);}
   assert.equal(big.phase,'stunned');assert.equal(r.collect([10,-5,2]).ok,false);
@@ -63,10 +64,13 @@ test('large animals need charged powered transport, towing is slower and reserve
   assert.equal(r.collect([10,-5,2]).ok,true);
   assert.equal(r.movement(true).speed,6);
   assert.equal(r.movement(true).powered,true);
+  assert.equal(r.movement(false).speed,0,'a scooter cannot tow heavy cargo onto dry land');
   tick(2,{moving:true});
   assert.ok(state.research.scooterCharge<1-1/280);
+  allow=false;tick(2.2,{moving:true});
+  assert.equal(r.movement(true).speed,0,'a failed energy reservation cannot fall back to free, faster heavy towing');
   assert.equal(r.collect([0,-5,0]).ok,false);
-  r.release();state.research.powered=true;
+  allow=true;r.release();tick(.1);state.research.powered=true;
   assert.equal(r.movement(true).speed,16);
   state.owned.push('fins','fast-fins');assert.equal(r.movement(false).speed,10,'fast flippers and scooter do not accelerate dry walking');
 });
