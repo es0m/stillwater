@@ -1,9 +1,16 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { rockGeometry, leafGeometry, spongeGeometry, coralGeometry, stalactiteGeometry, mountainGeometry } from './asset-geometry.js';
+import { rockGeometry, leafGeometry, spongeGeometry, createCoralVariants, stalactiteGeometry, mountainGeometry } from './asset-geometry.js';
+import { createTree, createTreeGeometries, treeSpeciesAt } from './tree-generation.js';
+import { treeWindBounds } from './tree-motion.js';
 import { random, noise, floorHeight, density, CAVES, REGIONS, smooth, nearEye, PUZZLE_GATES, SLUICE_CHAMBER, PLANE, SANCTUARY, LANDMARKS, WORLD_BOTTOM, shorelineRadius } from './world-data.js';
 import { CHESTS, HOTSPOTS, DISCOVERIES, makeMechanismParts } from './expedition.js';
 const mechanismParts=makeMechanismParts();
+const clearanceObjects=[...CHESTS,...HOTSPOTS,...DISCOVERIES];
+const clearanceSegments=CAVES.map(c=>{
+  const [x,y,z]=c.entrance,dx=c.center[0]-x,dy=c.center[1]-y,dz=c.center[2]-z;
+  return {x,y,z,dx,dy,dz,lengthSq:dx*dx+dy*dy+dz*dz};
+});
+const templeClearanceHeight=floorHeight(34,-37)+17;
 
 const TAU = Math.PI * 2, UP = new THREE.Vector3(0, 1, 0);
 
@@ -26,26 +33,23 @@ export function caveSurface(cave, x, z, direction) {
 }
 
 export function decorationClearance(x, y, z, relics = [], radius = 2.4) {
-  if(Math.hypot(...SLUICE_CHAMBER.center.map((v,i)=>([x,y,z][i]-v)/(SLUICE_CHAMBER.radius[i]+4)))<1)return false;
+  if(Math.hypot((x-SLUICE_CHAMBER.center[0])/(SLUICE_CHAMBER.radius[0]+4),(y-SLUICE_CHAMBER.center[1])/(SLUICE_CHAMBER.radius[1]+4),(z-SLUICE_CHAMBER.center[2])/(SLUICE_CHAMBER.radius[2]+4))<1)return false;
   if (CAVES.some(c => (c.id === 'maze' || c.id === 'vault') && Math.abs(x-c.center[0]) < c.radius[0]+4 && Math.abs(z-c.center[2]) < c.radius[2]+4)) return false;
   if (nearEye(x, z, 5)) return false;
   if(Math.abs(x-SANCTUARY.center[0])<24&&Math.abs(z-SANCTUARY.center[1])<26)return false;
   if(Math.hypot(x-PLANE.position[0],z-PLANE.position[2])<28)return false;
   if(Math.hypot(x-LANDMARKS.stone[0],z-LANDMARKS.stone[1])<32)return false;
   if(mechanismParts.some(p=>Math.hypot(x-p.position[0],y-p.position[1],z-p.position[2])<3))return false;
-  if ([...CHESTS, ...HOTSPOTS, ...DISCOVERIES].some(o => Math.hypot(x-o.position[0],y-o.position[1],z-o.position[2]) < 5)) return false;
+  if (clearanceObjects.some(o => Math.hypot(x-o.position[0],y-o.position[1],z-o.position[2]) < 5)) return false;
   if (PUZZLE_GATES.some(g => Math.hypot(x-g.position[0],z-g.position[2]) < 10)) return false;
-  if (Math.hypot((x - 34) / 11, (z + 37) / 17) < 1 && y < floorHeight(34, -37) + 17) return false;
+  if (Math.hypot((x - 34) / 11, (z + 37) / 17) < 1 && y < templeClearanceHeight) return false;
   if (Math.hypot(x / 14, (z + 123) / 12) < 1 && y < -43) return false;
   if (REGIONS.some(r => Math.hypot(x - r.target[0], y - r.target[1], z - r.target[2]) < 4)) return false;
   if (relics.some(r => Math.hypot(x - r.position[0], y - r.position[1], z - r.position[2]) < radius)) return false;
-  for (const c of CAVES) {
-    const path=[c.entrance,c.center];
-    for(let i=1;i<path.length;i++){
-      const a = new THREE.Vector3(...path[i-1]), b = new THREE.Vector3(...path[i]), p = new THREE.Vector3(x, y, z);
-      const axis = b.clone().sub(a), t = THREE.MathUtils.clamp(p.sub(a).dot(axis) / axis.lengthSq(), 0, 1);
-      if (new THREE.Vector3(x, y, z).distanceTo(a.addScaledVector(axis, t)) < 4.5) return false;
-    }
+  for (const s of clearanceSegments) {
+    const t=THREE.MathUtils.clamp(((x-s.x)*s.dx+(y-s.y)*s.dy+(z-s.z)*s.dz)/s.lengthSq,0,1);
+    const dx=x-(s.x+s.dx*t),dy=y-(s.y+s.dy*t),dz=z-(s.z+s.dz*t);
+    if(Math.sqrt(dx*dx+dy*dy+dz*dz)<4.5)return false;
   }
   return true;
 }
@@ -66,7 +70,7 @@ export function createEnvironmentDetails(scene, terrain, materials, relics) {
     const n = Math.sin(v.p[0] * 12.9898 + v.p[1] * 78.233 + v.p[2] * 37.19) * 43758.5453;
     return n - Math.floor(n);
   }
-  function mount(name, geometry, material, distance, thinning = false) {
+  function mount(name, geometry, material, distance, thinning = false, rootAttribute='kelpRoot') {
     const list = groups.get(name) || [], buckets = new Map();
     for (const item of list) {
       const key = `${Math.floor(item.p[0] / 64)},${Math.floor(item.p[2] / 64)}`;
@@ -75,8 +79,8 @@ export function createEnvironmentDetails(scene, terrain, materials, relics) {
     }
     for (const items of buckets.values()) {
       if (thinning) items.sort((a, b) => detailPriority(a) - detailPriority(b));
-      const kelp = !!items[0].root, instanceGeometry = kelp ? geometry.clone() : geometry;
-      if(kelp)instanceGeometry.setAttribute('kelpRoot',new THREE.InstancedBufferAttribute(new Float32Array(items.flatMap(v=>v.root)),4));
+      const rooted = !!items[0].root, instanceGeometry = rooted ? geometry.clone() : geometry;
+      if(rooted)instanceGeometry.setAttribute(rootAttribute,new THREE.InstancedBufferAttribute(new Float32Array(items.flatMap(v=>v.root)),4));
       const mesh = new THREE.InstancedMesh(instanceGeometry, material, items.length);
       items.forEach((v, i) => {
         dummy.position.set(...v.p); dummy.scale.set(...v.s);
@@ -87,40 +91,28 @@ export function createEnvironmentDetails(scene, terrain, materials, relics) {
       });
       mesh.instanceMatrix.needsUpdate = true;
       mesh.computeBoundingSphere();
-      if(kelp)mesh.boundingSphere.radius+=Math.max(...items.map(v=>v.root[3]))*.35+2;
+      if(rooted){
+        const height=Math.max(...items.map(v=>v.root[3]));
+        mesh.boundingSphere.radius+=rootAttribute==='treeRoot'?treeWindBounds(height):height*.35+2;
+      }
       mesh.userData = { distance, thinning, count: items.length };
       meshes.push(mesh); scene.add(mesh);
     }
   }
   const treeRng = random(421);
-  const evergreen = ['#d2d7b6', '#b6cba3', '#c7d0ac', '#e0d9b8', '#aac297'];
   for (let i = 0; i < 5300; i++) {
     const x = (treeRng() - .5) * 960, z = (treeRng() - .5) * 960, y = floorHeight(x, z);
     if (y < 3 || nearEye(x,z,8) || Math.hypot(x, z - 155) < 21 || shorelineRadius(x,z) > 1.35) continue;
-    const height = 8 + treeRng() * 14, phase = treeRng() * TAU;
-    add('trunks', [x, y + height * .48, z], [.38 + height * .013, height * .96, .38 + height * .013]);
-    for (let root = 0; root < 4; root++) {
-      const a = root / 4 * TAU + phase, length = 1.6 + treeRng();
-      add('branches', [x + Math.cos(a) * length * .35, y + .3, z + Math.sin(a) * length * .35], [.13, length, .13], null, directionQuaternion(Math.cos(a), -.25, Math.sin(a)));
-    }
-    for (let tier = 0; tier < 9; tier++) {
-      const t = tier / 9, h = height * (.27 + t * .69);
-      const length = height * (.30 * (1 - t) + .035);
-      for (let j = 0; j < 6; j++) {
-        const a = j / 6 * TAU + phase + tier * 1.37 + treeRng() * .22;
-        const l = length * (.8 + treeRng() * .35), dx = Math.cos(a), dz = Math.sin(a);
-        const q = directionQuaternion(dx, .08 + t * .4, dz, treeRng() * TAU);
-        add('needles', [x + dx * .15, y + h, z + dz * .15], [l * .87, l, l * .87], evergreen[Math.floor(treeRng() * evergreen.length)], q);
-        if (j % 2 === 0) add('branches', [x + dx * l * .43, y + h + l * .06, z + dz * l * .43], [.025 + (1 - t) * .04, l * .88, .025 + (1 - t) * .04], null, q);
-      }
-    }
-    add('needles', [x, y + height * .91, z], [.9, height * .19, .9], '#9cac79');
+    const height=8+treeRng()*14,phase=treeRng()*TAU,species=treeSpeciesAt(x,y,z);
+    stats[`${species}Trees`]=(stats[`${species}Trees`]||0)+1;
+    createTree({x,y,z,height,phase,seed:421+i*131,species},
+      v=>add(v.part,v.p,v.s,v.color,v.q||null,0,v.root));
   }
-  const needleA = new THREE.PlaneGeometry(1, 1); needleA.translate(0, .5, 0);
-  const needleB = needleA.clone().rotateY(Math.PI / 2);
-  mount('trunks', new THREE.CylinderGeometry(.65, 1, 1, 14, 5), materials.bark, 550);
-  mount('branches', new THREE.CylinderGeometry(.35, 1, 1, 6), materials.bark, 200, true);
-  mount('needles', mergeGeometries([needleA, needleB]), materials.needles, 550, true);
+  const treeGeometries=createTreeGeometries();
+  mount('trunks',treeGeometries.trunks,materials.treeBark,550,false,'treeRoot');
+  mount('branches',treeGeometries.branches,materials.treeBark,200,true,'treeRoot');
+  mount('needles',treeGeometries.needles,materials.treeNeedles,550,true,'treeRoot');
+  mount('broadLeaves',treeGeometries.broadLeaves,materials.treeLeaves,550,true,'treeRoot');
 
   const kelpRng = random(882), colors = ['#8ca84d', '#a6b764', '#759d52', '#a7ad58', '#6a985f'];
   for (let i = 0; i < 5000; i++) {
@@ -154,7 +146,8 @@ export function createEnvironmentDetails(scene, terrain, materials, relics) {
   mount('kelpLeaves', leafGeometry(7), materials.kelp, 155, true);
 
   const p = terrain.geometry.attributes.position, n = terrain.geometry.attributes.normal;
-  const coverRng = random(119), rubbleRng = random(120), growthRng = random(121);
+  const coverRng = random(119), rubbleRng = random(120), growthRng = random(121), coralRng=random(122);
+  const coralVariants=createCoralVariants();
   function pick(rng) {
     const i = Math.floor(rng() * p.count);
     return { x: p.getX(i), y: p.getY(i), z: p.getZ(i), nx: n.getX(i), ny: n.getY(i), nz: n.getZ(i) };
@@ -191,7 +184,10 @@ export function createEnvironmentDetails(scene, terrain, materials, relics) {
     const kind = growthRng() < .42 ? 'sponges' : growthRng() < .45 ? 'tubeSponges' : i % 2 ? 'coral' : 'fans';
     const scale = .42 + growthRng() * 1.25, hollow = Math.hypot(v.x - 92, v.z + 66) < 29;
     const palette = hollow ? ['#898aba', '#879bc0', '#aca0cb'] : ['#bd9b86', '#b7a56c', '#9fa87c', '#bdb292', '#a5909b'];
-    add(kind, [v.x - v.nx * .08, v.y - v.ny * .08, v.z - v.nz * .08], [scale, scale, scale],
+    const reef=kind==='coral'||kind==='fans';
+    const group=reef?coralVariants[Math.floor(coralRng()*4)+(kind==='fans'?4:0)].name:kind;
+    if(reef)stats[kind]=(stats[kind]||0)+1;
+    add(group, [v.x - v.nx * .08, v.y - v.ny * .08, v.z - v.nz * .08], [scale, scale, scale],
       palette[Math.floor(growthRng() * palette.length)], directionQuaternion(v.nx, v.ny + 1.2, v.nz, growthRng() * TAU));
   }
   mount('groundLeaves', leafGeometry(3), materials.grass, 68, true);
@@ -199,8 +195,7 @@ export function createEnvironmentDetails(scene, terrain, materials, relics) {
   mount('pebbles', rockGeometry(14, 0), materials.rubble, 48, true);
   mount('sponges', spongeGeometry(false), materials.sponge, 100, true);
   mount('tubeSponges', spongeGeometry(true, 51), materials.sponge, 95, true);
-  mount('coral', coralGeometry(42), materials.coral, 100, true);
-  mount('fans', coralGeometry(47, true), materials.coral, 100, true);
+  for(const variant of coralVariants)mount(variant.name,variant.geometry,materials.coral,100,true);
 
   const caveRng = random(335);
   for (const c of CAVES) {

@@ -198,6 +198,97 @@ export function coralGeometry(seed = 1, fan = false) {
   return mergeGeometries(parts);
 }
 
+// Each template stays within the original 15-tube / 8-tip coral's topology.
+export const CORAL_VARIANT_BUDGET = Object.freeze({ vertices: 1152, indices: 4686, radius: .8, height: 1.9 });
+
+/**
+ * Eight reusable, grounded templates: coral0..3 (branching), then fan0..3.
+ * Local-space bounds: y=0..1.9, horizontal radius <=0.8, before instance scale.
+ * The bank owns its geometries; callers may batch instances and dispose the bank.
+ */
+export function createCoralVariants(seed = 42) {
+  const forms = [
+    { form: 'staghorn', splits: [2,2,2], lengths: [.57,.43,.32,.23], spread: .85, lift: .85, persistence: .8, taper: .48 },
+    { form: 'finger', splits: [3,1,1], lengths: [.39,.48,.43,.34], spread: .48, lift: 1.7, persistence: .12, taper: .25 },
+    { form: 'corymbose', splits: [2,2,1], lengths: [.42,.4,.32,.2], spread: 1.5, lift: .45, persistence: .7, taper: .58 },
+    { form: 'antler', splits: [2,1,2], lengths: [.59,.4,.33,.23], spread: .62, lift: 1.2, persistence: .9, lean: .42, taper: .38 },
+    { form: 'round-fan', splits: [2,2,2], lengths: [.44,.43,.34,.25], spread: .9, lift: .95, persistence: .85, taper: .5 },
+    { form: 'vase-fan', splits: [2,2,1], lengths: [.43,.43,.36,.25], spread: 1.1, lift: 1.35, persistence: 1.25, taper: .58 },
+    { form: 'feather-fan', feather: true, taper: .4 },
+    { form: 'swept-fan', splits: [2,1,2], lengths: [.48,.42,.33,.25], spread: .7, lift: 1.05, persistence: .85, lean: .65, taper: .52 },
+  ];
+  return forms.map((form, index) => {
+    const fan = index >= 4, rng = random((seed | 0) + index * 104729), parts = [];
+    function tube(start, direction, length, radius, terminal) {
+      const end = start.clone().addScaledVector(direction, length);
+      const middle = start.clone().lerp(end, .5);
+      middle.x += (rng() - .5) * length * .18;
+      middle.z += (rng() - .5) * length * (fan ? .035 : .3);
+      const curve = new THREE.QuadraticBezierCurve3(start, middle, end);
+      const geometry = new THREE.TubeGeometry(curve, 5, radius, 7, false);
+      const positions = geometry.attributes.position, colors = [];
+      for (let i = 0; i < positions.count; i++) {
+        const t = Math.floor(i / 8) / 5, axis = curve.getPointAt(t), taper = 1 - t * form.taper;
+        positions.setXYZ(i,
+          axis.x + (positions.getX(i) - axis.x) * taper,
+          axis.y + (positions.getY(i) - axis.y) * taper,
+          axis.z + (positions.getZ(i) - axis.z) * taper);
+        const shade = .5 + .5 * Math.min(1, Math.max(0, positions.getY(i)) / 1.5);
+        colors.push(shade, shade, shade);
+      }
+      geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+      geometry.computeVertexNormals(); parts.push(geometry);
+      if (terminal) {
+        const tip = new THREE.SphereGeometry(radius * (1 - form.taper) * 1.1, 8, 5);
+        tip.translate(end.x, end.y, end.z);
+        tip.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(tip.attributes.position.count * 3).fill(1), 3));
+        parts.push(tip);
+      }
+      return end;
+    }
+    function branch(start, direction, level, radius) {
+      const count = form.splits[level] || 0;
+      const end = tube(start, direction, form.lengths[level] * (.93 + rng() * .14), radius, !count);
+      for (let child = 0; child < count; child++) {
+        const sign = count === 1 ? (level % 2 ? .3 : -.3) : child * 2 / (count - 1) - 1;
+        const angle = child * TAU / count + level * .7;
+        const next = new THREE.Vector3(
+          direction.x * form.persistence + sign * form.spread + (form.lean || 0) + (rng() - .5) * .2,
+          form.lift + rng() * .25,
+          fan ? direction.z * .2 : direction.z * .5 + Math.sin(angle) * .65 + (rng() - .5) * .35,
+        ).normalize();
+        branch(end, next, level + 1, radius * (form.form === 'finger' ? .8 : .68));
+      }
+    }
+    if (form.feather) {
+      let start = new THREE.Vector3();
+      for (let level = 0; level < 4; level++) {
+        const end = tube(start, new THREE.Vector3(.08,1,0).normalize(), .31 + rng() * .035, .06 * .77 ** level, level === 3);
+        for (const sign of [-1,1]) {
+          tube(end, new THREE.Vector3(sign, .45 + level * .12, (rng() - .5) * .04).normalize(),
+            (.52 - level * .09) * (.93 + rng() * .14), .027 * .83 ** level, true);
+        }
+        start = end;
+      }
+    } else {
+      branch(new THREE.Vector3(), new THREE.Vector3(0,1,0), 0, .075);
+    }
+    const geometry = mergeGeometries(parts);
+    for (const part of parts) part.dispose();
+    geometry.computeBoundingBox();
+    geometry.translate(0, -geometry.boundingBox.min.y, 0);
+    let radius = 0;
+    const positions = geometry.attributes.position;
+    for (let i = 0; i < positions.count; i++) radius = Math.max(radius, Math.hypot(positions.getX(i), positions.getZ(i)));
+    // Keep every seed inside the same clearance envelope, including swept fans.
+    geometry.scale(Math.min(1, CORAL_VARIANT_BUDGET.radius / radius),
+      Math.min(1, CORAL_VARIANT_BUDGET.height / geometry.boundingBox.max.y),
+      Math.min(1, CORAL_VARIANT_BUDGET.radius / radius));
+    geometry.computeBoundingBox(); geometry.computeBoundingSphere();
+    return { name: `${fan ? 'fan' : 'coral'}${index % 4}`, geometry, fan };
+  });
+}
+
 export function stalactiteGeometry(seed = 1) {
   const geometry = new THREE.CylinderGeometry(.035, .7, 1, 20, 12);
   geometry.translate(0, .5, 0);

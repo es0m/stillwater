@@ -8,6 +8,7 @@ import { MECHANISMS } from './relic-data.js';
 import { createPartModel, createRestoredMechanism } from './treasure-models.js';
 import { createSealedGate, createValeModel, createHeartModel, createDiverEcho, createDrainPlug, createForbiddenLever, createResetConsole } from './mystery-models.js';
 import { CONSEQUENCE, CYCLE } from './cycle.js';
+import { createWildlifeSchool } from './wildlife-motion.js';
 
 const UP = new THREE.Vector3(0,1,0), TAU = Math.PI*2;
 
@@ -388,6 +389,9 @@ export function createWorldProps(scene, m) {
   }
 
   const sturgeon=new THREE.LOD(),fishHigh=new THREE.Group(),fishLow=new THREE.Group();
+  const sturgeonMotion=createWildlifeSchool({seed:1941});
+  const keeper=sturgeonMotion.add({center:STURGEON.center,radius:STURGEON.radius,height:2,clearance:7,speed:1.1});
+  sturgeon.position.copy(keeper.position);
   const skin=m.organic('#7f9490',{roughness:.63}),belly=m.organic('#c1c6a8',{roughness:.7});
   const profile=[[0,0],[.12,.8],[.48,1.6],[.85,2.6],[1.02,3.6],[1,4.7],[.85,6],[.58,7.3],[.3,8.5],[.12,9.5],[0,9.8]].map(p=>new THREE.Vector2(...p));
   const bodyGeo=new THREE.LatheGeometry(profile,64).rotateZ(-Math.PI/2).translate(-4.5,0,0);
@@ -473,9 +477,9 @@ export function createWorldProps(scene, m) {
       consequenceProps.visible=CYCLE>0;
       for(const child of consequenceProps.children)if(child.isMesh)child.scale.setScalar(.8+Math.sin(time*2.5)*.2);
       for(const h of HOTSPOTS)mechanisms.get(h.id).ring.rotation.z=state.unlocks.includes(h.unlock)?time*.25:0;
-      sturgeon.position.set(STURGEON.center[0]+Math.cos(time*.065)*STURGEON.radius,STURGEON.center[1]+Math.sin(time*.15),STURGEON.center[2]+Math.sin(time*.065)*STURGEON.radius);
-      sturgeon.rotation.y=-time*.065-Math.PI/2;tail.rotation.y=Math.sin(time*1.8)*.19;
-      sturgeon.visible=camera.position.distanceToSquared(sturgeon.position)<145**2;sturgeon.update(camera);
+      sturgeonMotion.update(dt);sturgeon.position.copy(keeper.position);
+      sturgeon.rotation.y=keeper.yaw+Math.PI/2;tail.rotation.y=Math.sin(time*1.8)*.19;
+      sturgeon.visible=keeper.active&&camera.position.distanceToSquared(sturgeon.position)<145**2;sturgeon.update(camera);
       smoke.visible=submerged&&camera.position.distanceToSquared(vents.root.position)<120**2;
       if(smoke.visible){
         for(let i=0;i<smokeCount;i++){

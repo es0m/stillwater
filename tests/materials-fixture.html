@@ -6,9 +6,11 @@
 <script type="module">
 import * as THREE from 'three';
 import { createAssetMaterials } from '/src/asset-materials.js';
-import { erodedBlockGeometry, airfoilGeometry, leafGeometry } from '/src/asset-geometry.js';
+import { erodedBlockGeometry, airfoilGeometry, leafGeometry, createCoralVariants } from '/src/asset-geometry.js';
 import { createRelicModel, createPartModel } from '/src/treasure-models.js';
 import { animateKelp } from '/src/kelp-motion.js';
+import { createTree, createTreeGeometries } from '/src/tree-generation.js';
+import { animateTree } from '/src/tree-motion.js';
 const canvas=document.querySelector('canvas'),options={canvas,antialias:true,preserveDrawingBuffer:true};
 if(new URLSearchParams(location.search).get('webgl')==='1')options.context=canvas.getContext('webgl',options);
 const renderer=new THREE.WebGLRenderer(options);renderer.setSize(innerWidth,innerHeight);
@@ -21,6 +23,82 @@ function light(scene){
   const sun=new THREE.DirectionalLight('#fff0d6',3);sun.position.set(-5,9,7);scene.add(sun);
 }
 window.materialsFixture={
+  runTrees(){
+    const scene=new THREE.Scene();scene.background=new THREE.Color(0);light(scene);
+    const camera=new THREE.OrthographicCamera(-8,8,14,-2,.1,100);camera.position.z=40;
+    const target=new THREE.WebGLRenderTarget(256,256),pixels=new Uint8Array(256*256*4),dummy=new THREE.Object3D();
+    function instance(geometry,material,records){
+      geometry.setAttribute('treeRoot',new THREE.InstancedBufferAttribute(new Float32Array(records.flatMap(v=>v.root)),4));
+      const mesh=new THREE.InstancedMesh(geometry,material,records.length);mesh.frustumCulled=false;
+      records.forEach((v,i)=>{
+        dummy.position.set(...v.p);dummy.scale.set(...v.s);dummy.quaternion.identity();
+        if(v.q)dummy.quaternion.fromArray(v.q);
+        dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);
+        if(v.color)mesh.setColorAt(i,new THREE.Color(v.color));
+      });
+      scene.add(mesh);return mesh;
+    }
+    function render(){renderer.setRenderTarget(target);renderer.render(scene,camera);renderer.readRenderTargetPixels(target,0,0,256,256,pixels);return pixels.slice();}
+    function centroid(bytes,tip){
+      let x=0,y=0,count=0;
+      for(let i=0;i<256*256;i++)if(bytes[i*4+2]>70&&(tip?bytes[i*4+1]>70&&bytes[i*4]<30:bytes[i*4]>70&&bytes[i*4+1]<30)){x+=i%256;y+=Math.floor(i/256);count++;}
+      if(!count)throw new Error('Tree marker was not rendered');
+      return[x/count,y/count];
+    }
+    const markerMaterial=animateTree(new THREE.MeshBasicMaterial({toneMapped:false}),time);
+    const markers=instance(new THREE.BoxGeometry(.24,.24,.24),markerMaterial,[0,12].map((h,i)=>({p:[0,h,0],s:[1,1,1],root:[0,0,0,12],color:i?'#00ffff':'#ff00ff'})));
+    time.value=0;const start=render();time.value=4;const end=render();
+    const rootMotion=Math.hypot(...centroid(start,false).map((v,i)=>v-centroid(end,false)[i]));
+    const tipMotion=Math.hypot(...centroid(start,true).map((v,i)=>v-centroid(end,true)[i]));
+    markers.visible=false;
+    const groups=new Map(),geometries=createTreeGeometries(),trees=['spruce','pine','alder'];
+    trees.forEach((species,i)=>createTree({x:(i-1)*12,y:0,z:0,height:12,seed:421+i,species},v=>{
+      if(!groups.has(v.part))groups.set(v.part,[]);groups.get(v.part).push(v);
+    }));
+    const meshes=[];
+    for(const [part,records]of groups){
+      const material=part==='needles'?materials.treeNeedles:part==='broadLeaves'?materials.treeLeaves:materials.treeBark;
+      meshes.push(instance(geometries[part],material,records));
+    }
+    camera.left=-21;camera.right=21;camera.top=16;camera.bottom=-2;camera.updateProjectionMatrix();
+    time.value=0;const still=render();time.value=4;const color=render();
+    const depthMaterials=meshes.map(mesh=>{
+      const source=mesh.material,depth=new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking,side:source.side,map:source.map,alphaMap:source.alphaMap,alphaTest:source.alphaTest});
+      source.userData.animateDepth(depth);mesh.material=depth;return[mesh,source,depth];
+    });
+    const depth=render();let mismatch=0,coverage=0,motionPixels=0;
+    for(let i=0;i<256*256;i++){
+      const occupied=b=>b[i*4]+b[i*4+1]+b[i*4+2]>5;
+      const a=occupied(color),b=occupied(depth);if(a||b)coverage++;if(a!==b)mismatch++;
+      const k=i*4;if(Math.abs(still[k]-color[k])+Math.abs(still[k+1]-color[k+1])+Math.abs(still[k+2]-color[k+2])>30)motionPixels++;
+    }
+    for(const [mesh,source,depth]of depthMaterials){mesh.material=source;depth.dispose();}
+    renderer.setRenderTarget(null);renderer.render(scene,camera);target.dispose();
+    return{rootMotion,tipMotion,coverage,depthMismatch:mismatch/Math.max(1,coverage),motionPixels,trees,error:renderer.getContext().getError()};
+  },
+  runCoral(){
+    const scene=new THREE.Scene();scene.background=new THREE.Color(0);light(scene);
+    const camera=new THREE.OrthographicCamera(-1.2,1.2,2,-.15,.1,20);camera.position.z=8;
+    const target=new THREE.WebGLRenderTarget(128,128),pixels=new Uint8Array(128*128*4);
+    const variants=createCoralVariants(),samples=[];
+    renderer.setRenderTarget(target);
+    for(const variant of variants){
+      const mesh=new THREE.InstancedMesh(variant.geometry,materials.coral,1);mesh.setMatrixAt(0,new THREE.Matrix4());scene.add(mesh);
+      renderer.render(scene,camera);renderer.readRenderTargetPixels(target,0,0,128,128,pixels);
+      let coverage=0,hash=2166136261;
+      for(let i=0;i<pixels.length;i+=4){
+        const occupied=pixels[i]+pixels[i+1]+pixels[i+2]>5;
+        if(occupied)coverage++;hash=Math.imul(hash^(occupied?1:0),16777619)>>>0;
+      }
+      samples.push({name:variant.name,coverage,silhouette:hash});scene.remove(mesh);
+    }
+    renderer.setRenderTarget(null);target.dispose();
+    const gallery=new THREE.Scene();gallery.background=new THREE.Color('#10252b');light(gallery);
+    const view=new THREE.OrthographicCamera(-5,5,4.7,-.5,.1,20);view.position.z=8;
+    variants.forEach((v,i)=>{const mesh=new THREE.InstancedMesh(v.geometry,materials.coral,1),matrix=new THREE.Matrix4().makeTranslation((i%4-1.5)*2.3,i<4?2.4:0,0);mesh.setMatrixAt(0,matrix);gallery.add(mesh);});
+    renderer.render(gallery,view);
+    return {samples,error:renderer.getContext().getError()};
+  },
   runKelp(){
     const scene=new THREE.Scene();scene.background=new THREE.Color(0);light(scene);
     const camera=new THREE.OrthographicCamera(-7,7,13,-1,.1,50);camera.position.set(0,0,24);

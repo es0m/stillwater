@@ -35,6 +35,19 @@ try{
     assert.ok(optics.muddy<optics.shallow,JSON.stringify(optics));
     assert.ok(optics.resizedDeep<=1&&optics.resizedShallow>30,JSON.stringify(optics));
     console.log(`PASS: WebGL ${webgl} GPU pixels prove shallow/deep absorption, glowing-object opacity, underwater visibility, occlusion and resize correctness`,optics);
+    const upward=await page.evaluate(()=>window.waterFixture.runUpward());
+    assert.ok(upward.window>100&&upward.oblique>60&&upward.edge>20,JSON.stringify(upward));
+    assert.ok(upward.critical<=1&&upward.outside<=1&&upward.outsideGlow<=1&&upward.grazing<=1,JSON.stringify(upward));
+    assert.ok(Math.abs(upward.distantAir-upward.window)<=1,JSON.stringify(upward));
+    assert.ok(upward.deeper<upward.window-40&&upward.longerPath<upward.deeper,JSON.stringify(upward));
+    assert.ok(upward.deepSky.every((v,i)=>v<upward.shallowSky[i]-30),JSON.stringify(upward));
+    assert.ok(Math.max(...upward.grazingSky)<180&&upward.foreground>100,JSON.stringify(upward));
+    assert.ok(Math.abs(upward.crestForeground-optics.foreground)<=1,JSON.stringify(upward));
+    assert.ok(Math.max(...upward.horizonSky)<100,JSON.stringify(upward));
+    assert.ok(upward.crossingAbove>100&&upward.crossingBelow>100&&upward.belowCrest<=1,JSON.stringify(upward));
+    assert.ok(upward.resizedWindow>100&&upward.resizedOutside<=1,JSON.stringify(upward));
+    assert.equal(upward.error,0);
+    console.log(`PASS: WebGL ${webgl} upward rays retain a shallow Snell window, reject air-side glow outside it, absorb sky with depth/path, preserve submerged foreground and cross/resize correctly`,upward);
     await page.goto(`${base}/tests/materials-fixture.html?webgl=${webgl}`);
     await page.waitForFunction(()=>window.materialsFixture);
     const surfaces=await page.evaluate(()=>window.materialsFixture.run());
@@ -49,6 +62,18 @@ try{
     assert.ok(kelp.depthMismatch<.01,JSON.stringify(kelp));assert.ok(kelp.wakePixels>20,JSON.stringify(kelp));
     await page.screenshot({path:`test-results/27-kelp-motion-webgl-${webgl}.png`});
     console.log(`PASS: WebGL ${webgl} kelp has pinned roots, current-driven tips, diver response and matching animated color/depth silhouettes`,kelp);
+    const coral=await page.evaluate(()=>window.materialsFixture.runCoral());
+    assert.equal(coral.error,0);assert.equal(coral.samples.length,8);
+    for(const sample of coral.samples)assert.ok(sample.coverage>100,JSON.stringify(sample));
+    assert.equal(new Set(coral.samples.map(sample=>sample.silhouette)).size,8,'coral templates produce eight distinct rendered silhouettes');
+    await page.screenshot({path:`test-results/28-coral-variants-webgl-${webgl}.png`});
+    console.log(`PASS: WebGL ${webgl} renders eight distinct detailed reef silhouettes`,coral.samples);
+    const trees=await page.evaluate(()=>window.materialsFixture.runTrees());
+    assert.equal(trees.error,0);assert.ok(trees.rootMotion<.6,JSON.stringify(trees));
+    assert.ok(trees.tipMotion>1,JSON.stringify(trees));assert.ok(trees.coverage>300,JSON.stringify(trees));
+    assert.ok(trees.depthMismatch<.01,JSON.stringify(trees));assert.ok(trees.motionPixels>20,JSON.stringify(trees));
+    await page.screenshot({path:`test-results/29-tree-wind-webgl-${webgl}.png`});
+    console.log(`PASS: WebGL ${webgl} renders three tree profiles with pinned roots, wind and matching alpha-tested color/depth silhouettes`,trees);
   }
   await page.route('**/textures/alloy-color.jpg',route=>route.fulfill({status:200,contentType:'image/png',body:'invalid-image'}));
   await page.goto(`${base}/tests/materials-fixture.html?webgl=1`);await page.waitForFunction(()=>window.materialsFixture);
@@ -108,6 +133,8 @@ try{
   assert.equal(initial.textures.loaded.length,12);assert.equal(initial.textures.failed.length,0);
   console.log('PASS: surface renders; all three local glTF models loaded',initial.triangles,'triangles,',initial.drawCalls,'draw calls');
   console.log('Procedural asset instances:',initial.detail);
+  for(const species of['spruce','pine','alder'])assert.ok(initial.detail[`${species}Trees`]>0,`${species} participates in the generated forest`);
+  for(const name of['coral0','coral1','coral2','coral3','fan0','fan1','fan2','fan3'])assert.ok(initial.detail[name]>0,`${name} participates in generated reef batches`);
 
   await page.click('#tour-button');
   assert.equal(await page.evaluate(()=>window.stillwater.diagnostics.mode),'overview');

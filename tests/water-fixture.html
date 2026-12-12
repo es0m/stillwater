@@ -25,6 +25,41 @@ function sample(depth,color,underwater=false,murk=0){
   return [...pixel.slice(0,3)];
 }
 window.waterFixture={
+  runUpward(){
+    const difference=(a,b)=>Math.max(...a.map((v,i)=>Math.abs(v-b[i])));
+    const read=()=>{
+      const gl=renderer.getContext(),pixel=new Uint8Array(4);
+      gl.readPixels(Math.floor(gl.drawingBufferWidth/2),Math.floor(gl.drawingBufferHeight/2),1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);
+      return [...pixel.slice(0,3)];
+    };
+    function upward(depth,angle,color,sky=false,foreground=false,airHeight=2,foregroundDistance=.3){
+      const direction=new THREE.Vector3(Math.sin(angle*Math.PI/180),Math.cos(angle*Math.PI/180),0);
+      camera.position.set(0,-depth,0);camera.up.set(0,0,-1);
+      camera.lookAt(camera.position.clone().add(direction));camera.updateMatrixWorld();
+      marker.visible=!sky;marker.position.copy(camera.position).addScaledVector(direction,foreground?foregroundDistance:(depth+airHeight)/direction.y);
+      marker.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,1),direction);
+      marker.material.color.setRGB(...color);
+      scene.background.setRGB(1,1,1);water.uniforms.uSky.value.setRGB(1,1,1);
+      water.uniforms.uMurk.value=0;water.render(scene);return read();
+    }
+    const contrast=(depth,angle,foreground=false,airHeight=2)=>difference(upward(depth,angle,[1,1,1],false,foreground,airHeight),upward(depth,angle,[0,0,0],false,foreground,airHeight));
+    const result={
+      window:contrast(1,0),oblique:contrast(1,35),edge:contrast(1,45),critical:contrast(1,50),outside:contrast(1,60),grazing:contrast(1,82),
+      distantAir:contrast(1,0,false,100),
+      deeper:contrast(15,0),longerPath:contrast(15,40),foreground:contrast(2,65,true),
+      shallowSky:upward(1,0,[1,1,1],true),deepSky:upward(25,0,[1,1,1],true),
+      grazingSky:upward(1,82,[1,1,1],true),
+      horizonSky:upward(25,89.9,[1,1,1],true),
+      crossingAbove:contrast(-.6,0),crossingBelow:contrast(.6,0),belowCrest:contrast(-.05,60),
+      crestForeground:difference(upward(.5,0,[1,1,1],false,true,2,.6),upward(.5,0,[0,0,0],false,true,2,.6)),
+    };
+    result.outsideGlow=difference(upward(1,60,[30,0,30]),upward(1,60,[0,0,0]));
+    renderer.setPixelRatio(1.5);renderer.setSize(300,180);camera.aspect=300/180;camera.updateProjectionMatrix();
+    result.resizedWindow=contrast(1,0);result.resizedOutside=contrast(1,60);
+    result.error=renderer.getContext().getError();
+    marker.visible=true;marker.rotation.set(-Math.PI/2,0,0);scene.background.set('#303030');
+    return result;
+  },
   run(){
     const difference=(a,b)=>Math.max(...a.map((v,i)=>Math.abs(v-b[i])));
     const contrast=(depth,underwater=false,murk=0)=>difference(sample(depth,[1,1,1],underwater,murk),sample(depth,[0,0,0],underwater,murk));

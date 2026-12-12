@@ -10,6 +10,7 @@ import { createWater } from './water.js';
 import { createWorldProps } from './world-props.js';
 import { createRelicModel } from './treasure-models.js';
 import { createFinaleScene } from './finale-scene.js';
+import { createWildlifeSchool, FISH_HABITATS } from './wildlife-motion.js';
 
 export function createScene(canvas, relicData) {
   const options = { canvas, antialias: true, powerPreference: 'high-performance' };
@@ -97,15 +98,16 @@ export function createScene(canvas, relicData) {
   speckContext.fillStyle=gradient;speckContext.fillRect(0,0,32,32);
   const particles=new THREE.Points(new THREE.BufferGeometry().setAttribute('position',new THREE.BufferAttribute(positions,3)),new THREE.PointsMaterial({map:new THREE.CanvasTexture(speck),color:'#d2e5b7',size:.13,transparent:true,opacity:.45,depthWrite:false}));scene.add(particles);
   const lamp=new THREE.SpotLight('#d5efe4',0,48,.58,.7,1.25);scene.add(lamp,lamp.target);
-  const fish=[],mixers=[],modelStatus={loaded:[],failed:[]};
+  const fish=[],fishMotion=createWildlifeSchool(),mixers=[],modelStatus={loaded:[],failed:[]};
   const loader=new GLTFLoader();
   function fit(object,size){object.updateMatrixWorld(true);const bounds=new THREE.Box3().setFromObject(object),s=new THREE.Vector3();bounds.getSize(s);object.scale.multiplyScalar(size/Math.max(s.x,s.y,s.z));return object;}
   const assetsReady=Promise.all([
     loader.loadAsync('/models/barramundi.glb').then(gltf=>{
       fit(gltf.scene,2.3);
-      for(let i=0;i<22;i++){const m=gltf.scene.clone(true);scene.add(m);fish.push({object:m,angle:rng()*6.28,radius:5+rng()*12,center:new THREE.Vector3(i<11?-22:75,i<11?-22:-40,i<11?35:-62),speed:.08+rng()*.12});}
+      for(let i=0;i<22;i++){const m=gltf.scene.clone(true),group=i<11?0:1;scene.add(m);fish.push({object:m,motion:fishMotion.add({...FISH_HABITATS[group],group})});}
       // An oversized, slow-moving specimen is the hollow's non-hostile resident.
-      const guardian=gltf.scene.clone(true);guardian.scale.multiplyScalar(3.2);scene.add(guardian);fish.push({object:guardian,angle:0,radius:11,center:new THREE.Vector3(92,-42,-66),speed:.06});
+      const guardian=gltf.scene.clone(true);guardian.scale.multiplyScalar(3.2);scene.add(guardian);fish.push({object:guardian,motion:fishMotion.add({...FISH_HABITATS[2],group:2})});
+      for(const f of fish){f.object.position.copy(f.motion.position);f.object.visible=f.motion.active;}
       modelStatus.loaded.push('barramundi');
     }).catch(()=>modelStatus.failed.push('barramundi')),
     loader.loadAsync('/models/explorer.glb').then(gltf=>{
@@ -150,7 +152,8 @@ export function createScene(canvas, relicData) {
     rayMaterial.uniforms.uStrength.value=underwater?.12*daylight:.035*daylight;
     renderer.toneMappingExposure=underwater?1.5:1.15;
     for(const m of relics.values()){m.visible=camera.position.distanceToSquared(m.position)<85**2;m.update(camera);}
-    for(const f of fish){f.angle+=dt*f.speed;f.object.position.set(f.center.x+Math.cos(f.angle)*f.radius,f.center.y+Math.sin(time*.5+f.angle)*1.4,f.center.z+Math.sin(f.angle)*f.radius);f.object.rotation.y=-f.angle;}
+    fishMotion.update(dt);
+    for(const f of fish){f.object.position.copy(f.motion.position);f.object.rotation.y=f.motion.yaw;f.object.visible=f.motion.active;}
     for(const mixer of mixers)mixer.update(dt);
     const terrainRange=Math.sqrt(-Math.log(.003))/scene.fog.density;
     for(const chunk of terrain.children){

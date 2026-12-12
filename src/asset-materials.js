@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { random, noise, smooth, lerp } from './world-data.js';
 import { animateKelp } from './kelp-motion.js';
+import { animateTree } from './tree-motion.js';
 
 function texture(canvas, repeatX = 1, repeatY = 1) {
   const map = new THREE.CanvasTexture(canvas);
@@ -96,6 +97,19 @@ export function createAssetMaterials(time) {
     }
   }
   const needleMap = texture(needles); needleMap.colorSpace = THREE.SRGBColorSpace;
+  const leaves = document.createElement('canvas'); leaves.width = leaves.height = 256;
+  const lc = leaves.getContext('2d'), lr = random(731);
+  for (let i = 0; i < 75; i++) {
+    const a = lr() * Math.PI * 2, r = Math.sqrt(lr()), px = 128 + Math.cos(a) * r * 95, py = 129 + Math.sin(a) * r * 91;
+    lc.strokeStyle = '#6f8054'; lc.lineWidth = 1.4;
+    lc.beginPath(); lc.moveTo(128, 244); lc.quadraticCurveTo(128, py + 18, px, py); lc.stroke();
+    lc.save(); lc.translate(px, py); lc.rotate(a + .5);
+    lc.fillStyle = ['#b2c58d', '#d2d7a2', '#91ae7c', '#c4ce97'][i % 4];
+    lc.beginPath(); lc.ellipse(0, 0, 8 + lr() * 5, 14 + lr() * 6, 0, 0, Math.PI * 2); lc.fill();
+    lc.strokeStyle = '#e0e1b5'; lc.lineWidth = .8;
+    lc.beginPath(); lc.moveTo(0, -12); lc.lineTo(0, 12); lc.stroke(); lc.restore();
+  }
+  const treeLeafMap = texture(leaves); treeLeafMap.colorSpace = THREE.SRGBColorSpace;
 
   function organic(color, options = {}) {
     const { microBump = .025, finish = null, textureScale = .5, ...standardOptions } = options;
@@ -194,7 +208,7 @@ export function createAssetMaterials(time) {
     return material;
   }
   const textured=(finish,color='#ffffff',options={})=>organic(color,{finish,...options});
-  function plant(color, options = {}, kelp = false) {
+  function plant(color, options = {}, kelp = false, tree = false) {
     const material = new THREE.MeshStandardMaterial({ color, roughness: .76, side: THREE.DoubleSide, ...options });
     material.extensions = { derivatives: true };
     material.customProgramCacheKey = () => 'stillwater-plant-v2';
@@ -239,6 +253,14 @@ export function createAssetMaterials(time) {
         animateKelp(depth,time,kelpDiver);
       };
     }
+    if(tree){
+      material.userData.animateDepth=depth=>{
+        const compile=depth.onBeforeCompile,key=depth.customProgramCacheKey();
+        depth.onBeforeCompile=(shader,renderer)=>{compile.call(depth,shader,renderer);animateBlade(shader);};
+        depth.customProgramCacheKey=()=>`stillwater-tree-blade-v1-${key}`;
+      };
+      animateTree(material,time);
+    }
     return material;
   }
   return {
@@ -249,6 +271,9 @@ export function createAssetMaterials(time) {
     darkWood: textured('timber','#8d8777',{textureScale:.65,microBump:.025}),
     bark: new THREE.MeshStandardMaterial({ map: bark, bumpMap: bark, bumpScale: .17, roughness: .97 }),
     needles: plant('#ffffff', { map: needleMap, alphaTest: .35, alphaToCoverage: true }),
+    treeBark: animateTree(new THREE.MeshStandardMaterial({ map: bark, bumpMap: bark, bumpScale: .17, roughness: .97 }), time),
+    treeNeedles: plant('#ffffff', { map: needleMap, alphaTest: .35, alphaToCoverage: true }, false, true),
+    treeLeaves: plant('#ffffff', { map: treeLeafMap, alphaTest: .35, alphaToCoverage: true }, false, true),
     kelp: plant('#d9dfb6', {roughness:.48}, true),
     kelpStem: animateKelp(new THREE.MeshStandardMaterial({ color: '#859450', roughness: .65 }), time, kelpDiver),
     grass: plant('#c1d5b6'),

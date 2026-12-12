@@ -27,10 +27,29 @@ export function createWater(renderer, camera, timeUniform, surfaceTexture) {
     uSurface: { value: surfaceTexture }, uScene: { value: target.texture },
     uDepth: { value: packedDepth ? depthTarget.texture : target.depthTexture }, uSize: { value: size },
     uInverseProjection: { value: camera.projectionMatrixInverse },
+    uCameraWorld: { value: camera.matrixWorld },
     uEyeCenter: { value: new THREE.Vector2(AZURE_EYE.center[0], AZURE_EYE.center[2]) },
   };
   const geometry = new THREE.PlaneGeometry(980, 980, 160, 160);
   geometry.rotateX(-Math.PI / 2);
+  const underwaterOptics = `
+    vec3 underwaterColor(vec3 background,vec3 eye,vec3 normal,float path,float blueHole){
+      // Water-to-air rays have a critical angle (~48.6 degrees), unlike the top face.
+      float cosWater=clamp(abs(dot(eye,normal)),0.,1.);
+      float sinAir2=1.333*1.333*(1.-cosWater*cosWater);
+      float reflectance=1.;
+      if(sinAir2<1.){
+        float cosAir=sqrt(1.-sinAir2);
+        float rs=(1.333*cosWater-cosAir)/(1.333*cosWater+cosAir);
+        float rp=(cosWater-1.333*cosAir)/(cosWater+1.333*cosAir);
+        reflectance=.5*(rs*rs+rp*rp);
+      }
+      // Only the eye-to-interface segment is water; distant sky/air geometry is not.
+      vec3 extinction=vec3(.18,.085,.065)+vec3(uMurk*.13);
+      vec3 throughWater=exp(-path*extinction);
+      vec3 scatter=mix(vec3(.008,.045,.036),vec3(.006,.036,.10),blueHole)*(.18+.82*uSun);
+      return mix(scatter,mix(background,scatter,reflectance),throughWater);
+    }`;
   const material = new THREE.ShaderMaterial({
     side: THREE.DoubleSide, depthWrite: false, uniforms, defines: packedDepth ? { PACKED_DEPTH: 1 } : {},
     vertexShader: `uniform float uTime; varying vec3 vPos; varying vec3 vNormal; varying vec3 vView;
@@ -48,6 +67,7 @@ export function createWater(renderer, camera, timeUniform, surfaceTexture) {
       uniform mat4 uInverseProjection;
       varying vec3 vPos; varying vec3 vNormal; varying vec3 vView;
       #include <packing>
+      ${underwaterOptics}
       void main() {
         vec2 uv=gl_FragCoord.xy/uSize;
         #ifdef PACKED_DEPTH
@@ -77,7 +97,7 @@ export function createWater(renderer, camera, timeUniform, surfaceTexture) {
         // Attenuate the complete scene, including emissive models and additive effects.
         float transmission=exp(-path*(.75+uMurk*1.1))*(1.-smoothstep(3.,5.,path));
         vec3 color=mix(water,background,transmission*(1.-fresnel*.8));
-        if(uEye.y<-.3) color=mix(background,water,.24+fresnel*.45);
+        if(!gl_FrontFacing) color=underwaterColor(background,eye,normal,length(vView),blueHole);
         gl_FragColor=vec4(color,1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -89,12 +109,36 @@ export function createWater(renderer, camera, timeUniform, surfaceTexture) {
   waterScene.add(mesh);
   const copyMaterial = new THREE.ShaderMaterial({
     depthWrite: false, depthTest: false,
-    uniforms: { uScene: { value: target.texture } },
+    uniforms, defines: packedDepth ? { PACKED_DEPTH: 1 } : {},
     vertexShader: `varying vec2 vUv;
       void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}`,
-    fragmentShader: `uniform sampler2D uScene; varying vec2 vUv;
+    fragmentShader: `uniform sampler2D uScene; uniform sampler2D uDepth;
+      uniform float uSun; uniform float uMurk; uniform vec3 uEye;
+      uniform mat4 uInverseProjection; uniform mat4 uCameraWorld; varying vec2 vUv;
+      #include <packing>
+      ${underwaterOptics}
       void main(){
         gl_FragColor=texture2D(uScene,vUv);
+        // Continue the underside to the horizon, beyond the finite wave grid/far clip.
+        // Leave the wave grid (and foreground between wave crests) to the mesh.
+        if(uEye.y<0.){
+          vec4 viewFar=uInverseProjection*vec4(vUv*2.-1.,1.,1.);
+          vec3 ray=normalize(mat3(uCameraWorld)*viewFar.xyz);
+          if(ray.y>0.){
+            #ifdef PACKED_DEPTH
+            float depth=unpackRGBAToDepth(texture2D(uDepth,vUv));
+            #else
+            float depth=texture2D(uDepth,vUv).r;
+            #endif
+            vec4 viewHit=uInverseProjection*vec4(vUv*2.-1.,depth*2.-1.,1.);
+            float path=-uEye.y/ray.y;
+            vec3 hit=uEye+ray*path;
+            bool beyondGrid=abs(hit.x)>490.||abs(hit.z+68.)>490.;
+            bool beyondClip=path>length(viewFar.xyz/viewFar.w);
+            if((beyondGrid||beyondClip)&&(depth>=1.-.0000001||length(viewHit.xyz/viewHit.w)>path))
+              gl_FragColor.rgb=underwaterColor(gl_FragColor.rgb,-ray,vec3(0.,1.,0.),path,0.);
+          }
+        }
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,

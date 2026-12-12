@@ -305,17 +305,24 @@ location, credits, oxygen, discoveries or equipment.
   fine relief add material detail without distant sparkle. Leaves have a small
   directional-light transmission term, not a nighttime emissive glow.
 - Independent seeded detail systems: around 75,000 folded, ribbed kelp leaves
-  on curved stalks, needle-covered tree boughs, ground-cover blades, eroded
+  on curved stalks, habitat-selected spruce, pine and alder profiles with
+  detailed boughs and alpha-cut foliage, ground-cover blades, eroded
   boulders, gravel and pebbles. Spatial instancing and distance culling keep
   this layered detail out of individual scene-object draw calls.
+- Tree trunks, branches and foliage share restrained, root-pinned wind with
+  bend-aware normals, padded culling bounds and matching alpha-tested depth
+  silhouettes. The tree and kelp motion attributes remain independent.
 - Kelp stems and blades share root-pinned, spatially coherent multi-frequency
   currents, with smaller blade ripples and a local diver wake. Bend-aware normals
   and matching animated WebGL 1 depth geometry keep their lighting and water
   occlusion aligned. Filtered veins, wet leaf roughness, oxidized bronze patches
   and warped marble mineral threads add detail without distant shimmer.
-- Surface-attached branching growth, sea fans, ribbed hollow barrel/tube sponges,
-  stalactites/stalagmites and stemmed bioluminescent caps. Placement preserves
-  cave entrances, region viewpoints, relic clearance and landmark silhouettes.
+- Eight seeded, surface-attached branching-coral and sea-fan templates vary
+  actual branching, proportions and silhouette, not just color or scale.
+  These join ribbed hollow barrel/tube sponges, stalactites/stalagmites and
+  stemmed bioluminescent caps. Placement preserves
+  cave entrances, region viewpoints, relic clearance and landmark silhouettes;
+  cached static clearance metadata avoids repeated cave-vector allocation.
 - Beveled, grained dock boards with fasteners, ropes and dive equipment; a
   lake-facing sided cabin with shingles, windows, foundation pilings and stairs;
   a curved, breached hull with ribs, planks, rigging and barnacles; fluted ruin
@@ -327,6 +334,14 @@ location, credits, oxygen, discoveries or equipment.
   emissive treasures and additive effects. Roughly the first few meters remain
   translucent; five meters of underwater viewing path becomes opaque. Silt
   increases absorption. Submerged cameras retain their separate region fog.
+- Upward underwater views restrict above-water detail to the roughly
+  48.6-degree Snell window, with depth/path-dependent sky absorption and an
+  ambient-water reflection approximation beyond the critical angle.
+- Seeded fish schools and the Keeper use bounded habitat steering instead of
+  circular orbits, with separation, surface/terrain avoidance and swept body
+  clearance against the same density field used for diver collision. Fixed
+  simulation steps cap large-frame catch-up; regenerated habitats are tested
+  across multiple rebirths.
 - Sculpted sturgeon with rows of scutes, barbels, fins and an animated
   asymmetric tail; detailed chests, mechanical fragments, standing stones, fluted Greek
   columns, vent chimneys, ice crystals and contaminated industrial equipment.

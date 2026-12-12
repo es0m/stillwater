@@ -107,6 +107,12 @@ test('dense decorations preserve entrances, destinations and collectible sightli
   for (const r of REGIONS) assert.equal(decorationClearance(...r.target, relics), false);
   for (const r of relics) assert.equal(decorationClearance(...r.position, relics), false);
   assert.equal(decorationClearance(-40, -25, 70, relics), true);
+  const changing=[];
+  assert.equal(decorationClearance(-40,-25,70,changing),true);
+  changing.push({position:[-40,-25,70]});
+  assert.equal(decorationClearance(-40,-25,70,changing),false,'cached landmark data must not cache a caller-supplied relic list');
+  changing[0].position[0]-=50;
+  assert.equal(decorationClearance(-40,-25,70,changing),true);
 });
 
 test('barrel sponges have a recessed throat rather than a solid flat cap', () => {
