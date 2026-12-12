@@ -25,6 +25,25 @@ function sample(depth,color,underwater=false,murk=0){
   return [...pixel.slice(0,3)];
 }
 window.waterFixture={
+  runDeepHaze(){
+    const fog=new THREE.Color('#244b30');scene.fog=new THREE.FogExp2(fog,.04);scene.background.copy(fog);
+    camera.position.set(0,-60,0);camera.up.set(0,1,0);
+    const direction=new THREE.Vector3(.9,.35,-.2).normalize();
+    camera.lookAt(camera.position.clone().add(direction));camera.updateMatrixWorld();
+    const read=()=>{water.render(scene);const gl=renderer.getContext(),p=new Uint8Array(4);gl.readPixels(gl.drawingBufferWidth>>1,gl.drawingBufferHeight>>1,1,1,gl.RGBA,gl.UNSIGNED_BYTE,p);return [...p.slice(0,3)];};
+    marker.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,1),direction);
+    function contrast(distance){
+      marker.visible=true;marker.position.copy(camera.position).addScaledVector(direction,distance);
+      marker.material.color.setRGB(1,1,1);const a=read();marker.material.color.setRGB(0,0,0);const b=read();
+      return Math.max(...a.map((v,i)=>Math.abs(v-b[i])));
+    }
+    const near=contrast(3),far=contrast(70);
+    marker.visible=false;const sky=read();
+    marker.visible=true;marker.material.color.copy(fog);marker.position.copy(camera.position).addScaledVector(direction,70);const fogGeometry=read();
+    const seam=Math.max(...sky.map((v,i)=>Math.abs(v-fogGeometry[i])));
+    scene.fog=null;marker.rotation.set(-Math.PI/2,0,0);scene.background.set('#303030');
+    return{near,far,seam,error:renderer.getContext().getError()};
+  },
   runUpward(){
     const difference=(a,b)=>Math.max(...a.map((v,i)=>Math.abs(v-b[i])));
     const read=()=>{

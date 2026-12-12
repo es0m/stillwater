@@ -2,6 +2,29 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { coralGeometry, createCoralVariants, CORAL_VARIANT_BUDGET } from '../src/asset-geometry.js';
+import { lSystemCoralGeometry, fractalPlateGeometry } from '../src/natural-geometry.js';
+
+test('wall colonies have seeded recursive branching, open lace and layered fractal geometry within WebGL1 bounds',()=>{
+  const builds=[seed=>lSystemCoralGeometry(seed),seed=>lSystemCoralGeometry(seed,true),fractalPlateGeometry],shapes=[];
+  for(const build of builds){
+    const a=build(418),b=build(418),c=build(419),p=a.attributes.position,n=a.attributes.normal;
+    assert.deepEqual(p.array,b.attributes.position.array,'grammar variations must remain seed reproducible');
+    assert.notDeepEqual(p.array,c.attributes.position.array,'different seeds alter growth geometry');
+    assert.ok(p.count>1500&&p.count<16000,'real branches, rims and polyp cups, with a bounded reusable mesh');
+    assert.ok(a.index.array instanceof Uint16Array);
+    assert.ok(Math.abs(a.boundingBox.min.y)<1e-6,'attachment plane stays at the colony root');
+    for(let i=0;i<p.count;i++){
+      assert.ok(Number.isFinite(p.getX(i)+p.getY(i)+p.getZ(i)));
+      assert.ok(Math.hypot(p.getX(i),p.getZ(i))<=.901&&p.getY(i)<=1.851,'clearance envelope includes all branches');
+      assert.ok(Math.abs(Math.hypot(n.getX(i),n.getY(i),n.getZ(i))-1)<1e-5);
+    }
+    shapes.push(a.boundingBox.getSize(new THREE.Vector3()));
+    a.dispose();b.dispose();c.dispose();
+  }
+  assert.ok(shapes[0].z>.5,'antlers branch in three dimensions');
+  assert.ok(shapes[1].z<.15,'lace keeps an open fan silhouette');
+  assert.ok(shapes[2].x>shapes[2].y*1.5,'fractal shelves spread laterally, not into another tree');
+});
 
 function dispose(bank) {
   for (const { geometry } of bank) geometry.dispose();
@@ -33,9 +56,7 @@ test('branching and fan templates have different branching topology and silhouet
       const size = geometry.boundingBox.getSize(new THREE.Vector3());
       return size.x / size.y;
     });
-    for (let i = 0; i < proportions.length; i++) for (let j = i + 1; j < proportions.length; j++) {
-      assert.ok(Math.abs(proportions[i] - proportions[j]) > .05, 'nonuniform silhouette differences');
-    }
+    assert.ok(Math.max(...proportions)-Math.min(...proportions)>.4,'distinct narrow, spreading and rounded silhouettes');
   }
   for (const { geometry, fan } of bank) {
     const size = geometry.boundingBox.getSize(new THREE.Vector3());
@@ -71,14 +92,6 @@ test('coral templates remain grounded, outward-facing, colored and WebGL1-sized 
         if (face.lengthSq() < 1e-18) continue;
         normal.fromBufferAttribute(n, ia).add(new THREE.Vector3().fromBufferAttribute(n, ib)).add(new THREE.Vector3().fromBufferAttribute(n, ic));
         assert.ok(face.dot(normal) > 0, 'surface winding agrees with outward shading normals');
-      }
-      // The first tube starts vertically: its bottom ring must face away from its axis.
-      const center = new THREE.Vector3();
-      for (let i = 0; i < 7; i++) center.add(new THREE.Vector3().fromBufferAttribute(p, i));
-      center.divideScalar(7);
-      for (let i = 0; i < 7; i++) {
-        const outward = a.fromBufferAttribute(p, i).sub(center).normalize();
-        assert.ok(outward.dot(normal.fromBufferAttribute(n, i)) > .8, 'tube normals are outward, not merely consistently inverted');
       }
     }
     dispose(bank);

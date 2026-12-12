@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><link rel="icon" href="/favicon.svg"><title>Stillwater natural world</title>
+<style>body{margin:0}canvas{display:block;width:100vw;height:100vh}</style><canvas></canvas>
+<script type="module">
+import { createScene } from '/src/scene.js';
+import { makeRelics, regionAt, floorHeight, AZURE_EYE, LANDMARKS, CAVES } from '/src/world-data.js';
+import { newExpeditionState } from '/src/expedition.js';
+const world=createScene(document.querySelector('canvas'),makeRelics());await world.assetsReady;
+const state={...newExpeditionState(),collected:[]};
+let previousPixels=null;
+window.naturalFixture={
+  view(name,{lamp=true,illuminated=true,measure=false,hour=12}={}){
+    const [ex,,ez]=AZURE_EYE.center,[fx,fz]=LANDMARKS.frozen;
+    const site=world.details.wallReefs.reduce((best,s)=>Math.hypot(s.position[0]-ex+11,s.position[1]+18,s.position[2]-ez)<Math.hypot(best.position[0]-ex+11,best.position[1]+18,best.position[2]-ez)?s:best);
+    const wallPosition=site.position.map((v,i)=>v+site.normal[i]*5.5+(i===1?.7:0));
+    const wallTarget=site.position.map((v,i)=>v+site.normal[i]*.6);
+    const views={
+      works:[[300,-59,48],[305,-38,0]],
+      eye:[[ex+55,43,ez+75],[ex,-3,ez+22]],
+      frost:[[fx+19,-63,fz+22],[fx,-69,fz]],
+      reef:[[-32,floorHeight(-32,54)+3,63],[-36,floorHeight(-36,54)+1,49]],
+      'wall-reef':[wallPosition,wallTarget],
+      'cathedral-outcrop':[[-45,25,48],[-94,1,-9]],
+      'cathedral-wall':[[-54,-12,16],[-85,-11,-6]],
+      cliffs:[[ex+4,-3,ez+5],[ex-12,3,ez+2]],
+      mountains:[[0,35,155],[200,100,500]],
+      lakebed:[[30,floorHeight(30,75)+4,75],[35,floorHeight(35,68),68]],
+    };
+    for(const c of CAVES.filter(c=>c.cliff)){
+      views[c.id]=[c.center.map((v,i)=>v+(c.entrance[i]-v)*.38),c.center.map((v,i)=>v-(i===1?3:0))];
+      if(c.system){
+        const terminal=c.system.terminal,approach=c.system.route.at(-2).map((v,i)=>v-terminal.center[i]),length=Math.hypot(...approach);
+        const resident=world.wildlife.members.find(b=>b.cave===c.id&&b.role==='terminal');
+        views[`${c.id}-terminal`]=[terminal.center.map((v,i)=>v+approach[i]/length*11),resident?.home||terminal.center];
+      }
+    }
+    const [position,target]=views[name];world.camera.position.set(...position);world.camera.lookAt(...target);world.camera.updateMatrixWorld();
+    const lights=world.wildlife.lights||[],masks=lights.map(light=>light.layers.mask);
+    if(!illuminated)lights.forEach(light=>light.layers.mask=0);
+    try{world.update(3,0,{hour,murk:.15,region:regionAt(...position),state,lamp});}
+    finally{lights.forEach((light,i)=>light.layers.mask=masks[i]);}
+    const gl=world.renderer.getContext(),pixel=new Uint8Array(4),samples=[];
+    for(const [x,y]of[[.2,.8],[.5,.9],[.8,.8],[.5,.5]]){
+      gl.readPixels(Math.floor(gl.drawingBufferWidth*x),Math.floor(gl.drawingBufferHeight*y),1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);samples.push([...pixel.slice(0,3)]);
+    }
+    let lighting=null;
+    if(measure){
+      const pixels=new Uint8Array(gl.drawingBufferWidth*gl.drawingBufferHeight*4);
+      gl.readPixels(0,0,gl.drawingBufferWidth,gl.drawingBufferHeight,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+      let total=0,changed=0;
+      for(let i=0;i<pixels.length;i+=4){
+        total+=pixels[i]*.2126+pixels[i+1]*.7152+pixels[i+2]*.0722;
+        if(previousPixels&&Math.max(Math.abs(pixels[i]-previousPixels[i]),Math.abs(pixels[i+1]-previousPixels[i+1]),Math.abs(pixels[i+2]-previousPixels[i+2]))>2)changed++;
+      }
+      lighting={mean:total/(pixels.length/4),changedFraction:changed/(pixels.length/4)};
+      previousPixels=pixels;
+    }
+    return{position,samples,lighting,error:gl.getError(),webgl:world.renderer.capabilities.isWebGL2?2:1,detail:world.details.stats,residents:world.wildlife.members.length,
+      encounters:world.wildlife.members.map(b=>({cave:b.cave,role:b.role,scale:b.scale}))};
+  },
+};
+</script></html>

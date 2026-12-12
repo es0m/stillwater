@@ -2,7 +2,7 @@ import { chromium } from 'playwright';
 import { createServer } from 'vite';
 import { existsSync, mkdirSync } from 'node:fs';
 import assert from 'node:assert/strict';
-import { REGIONS, EQUIPMENT, PROTECTION, SHOP_EQUIPMENT, AZURE_EYE, SANCTUARY, PLANE, LANDMARKS, MAZES, CAVES, PUZZLE_GATES, planePoint, makeRelics } from '../src/world-data.js';
+import { REGIONS, REEF_GARDENS, EQUIPMENT, PROTECTION, SHOP_EQUIPMENT, AZURE_EYE, SANCTUARY, PLANE, LANDMARKS, MAZES, CAVES, PUZZLE_GATES, planePoint, makeRelics } from '../src/world-data.js';
 import { CHESTS, HOTSPOTS, DISCOVERIES, makeMechanismParts } from '../src/expedition.js';
 import { ENDINGS,profileFrom } from '../src/endings.js';
 import { MECHANISMS } from '../src/relic-data.js';
@@ -48,11 +48,14 @@ try{
     assert.ok(upward.resizedWindow>100&&upward.resizedOutside<=1,JSON.stringify(upward));
     assert.equal(upward.error,0);
     console.log(`PASS: WebGL ${webgl} upward rays retain a shallow Snell window, reject air-side glow outside it, absorb sky with depth/path, preserve submerged foreground and cross/resize correctly`,upward);
+    const haze=await page.evaluate(()=>window.waterFixture.runDeepHaze());
+    assert.ok(haze.near>100&&haze.far<=2&&haze.seam<=2,JSON.stringify(haze));assert.equal(haze.error,0);
+    console.log(`PASS: WebGL ${webgl} deep regional haze hides distant silhouettes without a differently colored sky/surface seam`,haze);
     await page.goto(`${base}/tests/materials-fixture.html?webgl=${webgl}`);
     await page.waitForFunction(()=>window.materialsFixture);
     const surfaces=await page.evaluate(()=>window.materialsFixture.run());
     assert.equal(surfaces.webgl,webgl);assert.equal(surfaces.error,0);
-    assert.equal(surfaces.textures.loaded.length,12);assert.deepEqual(surfaces.textures.failed,[]);
+    assert.equal(surfaces.textures.loaded.length,14);assert.deepEqual(surfaces.textures.failed,[]);
     for(const sample of surfaces.samples){assert.ok(sample.mean>8&&sample.mean<250,JSON.stringify(sample));assert.ok(sample.colors>100,JSON.stringify(sample));}
     await page.screenshot({path:`test-results/24-materials-webgl-${webgl}.png`});
     console.log(`PASS: WebGL ${webgl} renders all six generated materials and terrain blending with detailed mesh forms`);
@@ -68,6 +71,18 @@ try{
     assert.equal(new Set(coral.samples.map(sample=>sample.silhouette)).size,8,'coral templates produce eight distinct rendered silhouettes');
     await page.screenshot({path:`test-results/28-coral-variants-webgl-${webgl}.png`});
     console.log(`PASS: WebGL ${webgl} renders eight distinct detailed reef silhouettes`,coral.samples);
+    const wallCoral=await page.evaluate(()=>window.materialsFixture.runWallCoral());
+    assert.equal(wallCoral.error,0);assert.ok(wallCoral.samples.every(s=>s.coverage>100),JSON.stringify(wallCoral));
+    assert.equal(new Set(wallCoral.samples.map(s=>s.silhouette)).size,3);
+    await page.screenshot({path:`test-results/32-wall-coral-webgl-${webgl}.png`});
+    console.log(`PASS: WebGL ${webgl} renders distinct L-system antlers, lace fans and recursive plate colonies`,wallCoral.samples);
+    const creatures=await page.evaluate(()=>window.materialsFixture.runWildlife());
+    assert.equal(creatures.error,0);assert.ok(creatures.samples.every(n=>n>100),JSON.stringify(creatures));
+    await page.screenshot({path:`test-results/33-cave-wildlife-webgl-${webgl}.png`});
+    console.log(`PASS: WebGL ${webgl} renders moray jaws, crab claws and articulated octopus arms`,creatures.samples);
+    const formations=await page.evaluate(()=>window.materialsFixture.runFormations());
+    assert.equal(formations.error,0);assert.ok(formations.vertices.every(n=>n>300));
+    await page.screenshot({path:`test-results/30-natural-formations-webgl-${webgl}.png`});
     const trees=await page.evaluate(()=>window.materialsFixture.runTrees());
     assert.equal(trees.error,0);assert.ok(trees.rootMotion<.6,JSON.stringify(trees));
     assert.ok(trees.tipMotion>1,JSON.stringify(trees));assert.ok(trees.coverage>300,JSON.stringify(trees));
@@ -82,6 +97,29 @@ try{
   assert.ok(fallback.samples.find(s=>s.name==='alloy').mean>8,'missing image keeps a visible procedural material');
   await page.unroute('**/textures/alloy-color.jpg');
   console.log('PASS: an unavailable texture falls back without blocking initialization or breaking WebGL 1 rendering');
+  await page.goto(`${base}/tests/natural-fixture.html?webgl=1`);
+  await page.waitForFunction(()=>window.naturalFixture,null,{timeout:120000});
+  for(const name of['works','eye','frost','reef','wall-reef','cathedral-outcrop','cathedral-wall',...CAVES.filter(c=>c.system).map(c=>c.id),'lakebed','cliffs','mountains']){
+    const view=await page.evaluate(n=>window.naturalFixture.view(n),name);
+    assert.equal(view.error,0);assert.equal(view.detail.reefBases,view.detail.coral+view.detail.fans);
+    assert.ok(view.detail.wallReefs>400&&view.detail.wallAntlers>0&&view.detail.wallLace>0&&view.detail.wallPlates>0);
+    for(const cave of CAVES.filter(c=>c.system)){
+      const residents=view.encounters.filter(b=>b.cave===cave.id);
+      assert.equal(residents.filter(b=>b.role==='terminal'&&b.scale>2).length,1);
+      assert.equal(residents.filter(b=>b.role==='juvenile'&&b.scale<.6).length,3);
+    }
+    await page.screenshot({path:`test-results/31-natural-${name}.png`});
+  }
+  for(const cave of CAVES.filter(c=>c.system)){
+    const name=`${cave.id}-terminal`;
+    const lit=await page.evaluate(n=>window.naturalFixture.view(n,{lamp:false,hour:0,measure:true}),name);
+    await page.screenshot({path:`test-results/36-${name}-habitat-light.png`});
+    const dark=await page.evaluate(n=>window.naturalFixture.view(n,{lamp:false,hour:0,illuminated:false,measure:true}),name);
+    assert.equal(lit.error,0);assert.equal(dark.error,0);
+    assert.ok(lit.lighting.mean>dark.lighting.mean+.5&&dark.lighting.changedFraction>.02,JSON.stringify({name,lit:lit.lighting,dark:dark.lighting}));
+  }
+  console.log('PASS: ice, vent, reef and chemical terminal sources physically illuminate their guardian chambers without a diver lamp or daylight');
+  console.log('PASS: actual WebGL 1 world renders regional deep haze, mainland-connected Azure Eye, ice formations, dense reefs, weathered Cathedral outcrop, lakebed and rocky terrain');
   let releaseBootstrap,releaseModels;
   const bootstrapGate=new Promise(resolve=>releaseBootstrap=resolve),modelGate=new Promise(resolve=>releaseModels=resolve);
   const requested=[];
@@ -130,7 +168,7 @@ try{
   const initial=await page.evaluate(()=>window.stillwater.diagnostics);
   assert.equal(initial.webgl,1,'Run the full expedition on an actual WebGL 1 context');
   assert.equal(initial.mode,'intro');assert.ok(initial.triangles>10000);assert.equal(initial.models.failed.length,0);
-  assert.equal(initial.textures.loaded.length,12);assert.equal(initial.textures.failed.length,0);
+  assert.equal(initial.textures.loaded.length,14);assert.equal(initial.textures.failed.length,0);
   console.log('PASS: surface renders; all three local glTF models loaded',initial.triangles,'triangles,',initial.drawCalls,'draw calls');
   console.log('Procedural asset instances:',initial.detail);
   for(const species of['spruce','pine','alder'])assert.ok(initial.detail[`${species}Trees`]>0,`${species} participates in the generated forest`);
@@ -271,6 +309,8 @@ try{
   assert.equal(await page.locator('#map-player-position').textContent(),`YOUR POSITION / X ${chartPosition[0].toFixed(1)} / Z ${chartPosition[2].toFixed(1)}`);
   const entrance=CAVES.find(c=>c.id==='maze').entrance;
   assert.ok((await page.locator('#map-entrance-guide').textContent()).includes(`X ${entrance[0].toFixed(1)} / Z ${entrance[2].toFixed(1)} / DEPTH ${(-entrance[1]).toFixed(1)} M`));
+  for(const [i,r]of REEF_GARDENS.entries())assert.ok((await page.locator('#map-reef-guide').textContent()).includes(`R${i+1} / ${r.name} / X ${r.center[0]} / Z ${r.center[1]}`));
+  for(const c of CAVES.filter(c=>c.cliff))assert.ok((await page.locator('#map-cave-guide').textContent()).includes(c.name));
   async function inspectChart(chartPage,x,z,tap=false){
     const canvas=chartPage.locator('#lake-map');await canvas.scrollIntoViewIfNeeded();
     const rect=await canvas.boundingBox(),[px,py]=chartProjection(1000,675).point(x,z);
@@ -374,6 +414,38 @@ try{
   await page.waitForFunction(x=>window.stillwater.diagnostics.position[0]>x,AZURE_EYE.arch[1][0],{timeout:20000});
   await page.keyboard.up('KeyW');
   console.log('PASS: Azure Eye preview and actual keyboard swim through its submerged arch');
+
+  for(const cave of CAVES.filter(c=>c.cliff)){
+    const d=cave.center.map((v,i)=>v-cave.entrance[i]);
+    await place(cave.entrance,Math.atan2(-d[0],-d[2]),Math.atan2(d[1],Math.hypot(d[0],d[2])));
+    await page.keyboard.down('KeyW');
+    await page.waitForFunction(p=>Math.hypot(...window.stillwater.diagnostics.position.map((v,i)=>v-p[i]))<3,cave.center,{timeout:20000});
+    await page.keyboard.up('KeyW');
+    await page.waitForFunction(name=>document.getElementById('region-name').textContent===name,cave.name);
+    await page.screenshot({path:`test-results/34-enter-${cave.id}.png`});
+    for(const waypoint of cave.system.route.slice(2))await swimTo(waypoint);
+    await page.waitForFunction(name=>document.getElementById('region-name').textContent===name,cave.name);
+    const residents=await page.evaluate(id=>window.stillwater.diagnostics.wildlife.filter(b=>b.cave===id),cave.id);
+    assert.equal(residents.filter(b=>b.role==='terminal'&&b.scale>2).length,1);
+    assert.equal(residents.filter(b=>b.role==='juvenile'&&b.scale<.6).length,3);
+    await page.screenshot({path:`test-results/37-descended-${cave.id}.png`});
+    for(const waypoint of cave.system.route.slice(0,-1).reverse())await swimTo(waypoint);
+    await page.keyboard.press('KeyR');
+    await page.waitForFunction(()=>window.stillwater.diagnostics.health===100&&!window.stillwater.diagnostics.wildlifeWarning);
+  }
+  const moray=await page.evaluate(()=>window.stillwater.diagnostics.wildlife.find(b=>b.cave==='vent-grotto'&&b.species==='moray'&&b.role==='juvenile'));
+  await place(moray.position.map((v,i)=>v+(i===2?.2:0)));
+  await page.waitForFunction(()=>window.stillwater.diagnostics.wildlifeWarning?.includes('MORAY'));
+  const beforeBite=await page.evaluate(()=>window.stillwater.diagnostics.health);
+  await page.waitForFunction(h=>window.stillwater.diagnostics.health<h-.25,beforeBite,{timeout:20000});
+  await page.keyboard.press('KeyM');
+  const pausedHealth=await page.evaluate(()=>window.stillwater.diagnostics.health);
+  await page.waitForTimeout(1000);
+  assert.equal(await page.evaluate(()=>window.stillwater.diagnostics.health),pausedHealth,'wildlife does not bite through open menus');
+  await page.click('#close-panel');await page.evaluate(()=>window.stillwater.test.resume());
+  await page.keyboard.press('KeyR');
+  await page.waitForFunction(()=>!window.stillwater.diagnostics.wildlifeWarning&&window.stillwater.diagnostics.health===100);
+  console.log('PASS: keyboard swimming descends and returns through all four habitat systems, reaches one guardian each, and juvenile strikes respect menu pauses and rescue');
 
   await chest('starter');
   assert.ok((await page.evaluate(()=>window.stillwater.diagnostics.inventory)).includes('crank'));

@@ -12,7 +12,7 @@ if(new URLSearchParams(location.search).get('webgl')==='1')options.context=canva
 const renderer=new THREE.WebGLRenderer(options);renderer.setSize(960,640,false);renderer.toneMapping=THREE.ACESFilmicToneMapping;
 const materials=createAssetMaterials({value:0});await materials.ready;
 const finale=createFinaleScene(materials);
-let previous=null;
+let previous=null;const snapshots=new Map();
 window.finaleFixture={
   render(id,p,reduced=false){
     finale.render(renderer,id,p,reduced);
@@ -28,8 +28,14 @@ window.finaleFixture={
         maxDelta=Math.max(maxDelta,delta);if(delta>2)changed++;
       }
     }
+    const key=`${id}/${p}/${reduced}`,first=snapshots.get(key);let replayDelta=0,replayChanged=0;
+    if(first)for(let i=0;i<pixels.length;i+=4){
+      let delta=0;for(let c=0;c<3;c++){const d=Math.abs(pixels[i+c]-first[i+c]);replayDelta+=d;delta=Math.max(delta,d);}
+      if(delta>2)replayChanged++;
+    }
+    else snapshots.set(key,pixels);
     previous=pixels;
-    return {black:black/(960*640),white:white/(960*640),lit,maxDelta,meanDelta:totalDelta/(960*640*3),changedFraction:changed/(960*640),error:gl.getError(),webgl:renderer.capabilities.isWebGL2?2:1,triangles:renderer.info.render.triangles};
+    return {black:black/(960*640),white:white/(960*640),lit,maxDelta,meanDelta:totalDelta/(960*640*3),changedFraction:changed/(960*640),replayMeanDelta:replayDelta/(960*640*3),replayChangedFraction:replayChanged/(960*640),error:gl.getError(),webgl:renderer.capabilities.isWebGL2?2:1,triangles:renderer.info.render.triangles,drawCalls:renderer.info.render.calls};
   },
 };
 </script>

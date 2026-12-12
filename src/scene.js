@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { buildTerrain } from './terrain.js';
-import { random, floorHeight, clamp, lightAt } from './world-data.js';
+import { random, floorHeight, clamp, lightAt, caveAt, CAVE_HABITATS } from './world-data.js';
 import { createAssetMaterials } from './asset-materials.js';
 import { createEnvironmentDetails } from './environment-details.js';
 import { createSetpieces, equipExplorer } from './setpieces.js';
@@ -11,6 +11,7 @@ import { createWorldProps } from './world-props.js';
 import { createRelicModel } from './treasure-models.js';
 import { createFinaleScene } from './finale-scene.js';
 import { createWildlifeSchool, FISH_HABITATS } from './wildlife-motion.js';
+import { createCaveWildlife } from './cave-wildlife.js';
 
 export function createScene(canvas, relicData) {
   const options = { canvas, antialias: true, powerPreference: 'high-performance' };
@@ -22,7 +23,7 @@ export function createScene(canvas, relicData) {
   renderer.toneMappingExposure = 1.25;
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#a9c8bc');
-  scene.fog = new THREE.FogExp2('#a9c8bc', .0028);
+  scene.fog = new THREE.FogExp2('#a9c8bc', .0017);
   const camera = new THREE.PerspectiveCamera(58, innerWidth / innerHeight, .15, 1100);
   const sun = new THREE.DirectionalLight('#fff0c8', 3.2);
   sun.position.set(-100, 160, -80); scene.add(sun);
@@ -34,7 +35,7 @@ export function createScene(canvas, relicData) {
   let wakeStrength = 0;
   const terrain = buildTerrain();
   terrain.material.dispose();
-  terrain.material = materials.textured('terrain','#ffffff', { vertexColors: true, side: THREE.DoubleSide, textureScale:.42,microBump: .03 });
+  terrain.material = materials.textured('terrain','#ffffff', { vertexColors: true, side: THREE.DoubleSide, textureScale:.22,microBump: .075 });
   terrain.traverse(part => { if (part.isMesh) part.material = terrain.material; });
   scene.add(terrain);
   const rng = random();
@@ -42,8 +43,8 @@ export function createScene(canvas, relicData) {
   terrain.material.onBeforeCompile = shader => {
     organicCompile(shader);
     shader.uniforms.uTime = timeUniform;
-    shader.vertexShader = 'varying vec3 vWorld;\n' + shader.vertexShader.replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-    shader.fragmentShader = 'uniform float uTime; varying vec3 vWorld;\n' + shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+    shader.vertexShader = 'attribute vec3 caveClimate; varying vec3 vCaveClimate; varying vec3 vWorld;\n' + shader.vertexShader.replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWorld = (modelMatrix * vec4(transformed, 1.0)).xyz; vCaveClimate=caveClimate;');
+    shader.fragmentShader = 'uniform float uTime; varying vec3 vCaveClimate; varying vec3 vWorld;\n' + shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
       float ripple = sin(vWorld.x * .65 + sin(vWorld.z * .48 + uTime * .4) * 2.0 + uTime * .5)
         * sin(vWorld.z * .7 + sin(vWorld.x * .32 - uTime * .35) * 2.0);
       float caustic = pow(max(0.0, ripple), 7.0) * .28 * exp(min(0.0, vWorld.y) * .018);
@@ -51,6 +52,10 @@ export function createScene(canvas, relicData) {
         diffuseColor.rgb *= mix(vec3(1.), vec3(.34,.62,.65), 1.-exp(vWorld.y*.019));
         diffuseColor.rgb += vec3(caustic * .7, caustic, caustic * .8);
       }
+    `).replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.72,.88,.98)*(.76+organicGrain.g*.22),vCaveClimate.x*.9);
+      diffuseColor.rgb*=mix(vec3(1.),vec3(.47,.42,.53),vCaveClimate.y);
+      diffuseColor.rgb*=mix(vec3(1.),vec3(.72,.86,.48),vCaveClimate.z*.7);
     `);
   };
   const water = createWater(renderer, camera, timeUniform, materials.surface);
@@ -59,6 +64,7 @@ export function createScene(canvas, relicData) {
   if (details.lowQuality) renderer.setPixelRatio(1);
   createSetpieces(scene, materials);
   const features = createWorldProps(scene, materials);
+  const wildlife=createCaveWildlife(scene,materials);
   const finaleScene=createFinaleScene(materials);
   // Buoys and the guide line establish a continuous route from shore into deep water.
   for (const z of [111,83,56,28,-1,-30,-60,-88]) {
@@ -138,13 +144,14 @@ export function createScene(canvas, relicData) {
     water.uniforms.uMurk.value=env.murk;
     water.uniforms.uSky.value.copy(skyNight).lerp(skyDay,daylight);
     if(underwater){
-      fogColor.set(env.region.fog).multiplyScalar(.18+light*.85);
+      const cave=caveAt(...camera.position.toArray()),habitat=cave?.cliff?CAVE_HABITATS[cave.habitat]:null;
+      fogColor.set(habitat?.fog||env.region.fog).multiplyScalar(.18+light*.85);
       scene.fog.color.copy(fogColor);scene.background.copy(fogColor);
-      scene.fog.density=env.region.murk+env.murk*.055;
+      scene.fog.density=(habitat?.murk||env.region.murk)+env.murk*.055;
       particles.visible=true;particles.position.set(camera.position.x, camera.position.y+Math.sin(time*.06)*2,camera.position.z);
       particles.material.opacity=.15+env.murk*.5;
     }else{
-      scene.background.copy(skyNight).lerp(skyDay,daylight);scene.fog.color.copy(scene.background);scene.fog.density=.0028;
+      scene.background.copy(skyNight).lerp(skyDay,daylight);scene.fog.color.copy(scene.background);scene.fog.density=.0017;
       particles.visible=false;
     }
     lamp.position.copy(camera.position);const direction=new THREE.Vector3();camera.getWorldDirection(direction);lamp.target.position.copy(camera.position).add(direction);
@@ -162,11 +169,12 @@ export function createScene(canvas, relicData) {
     }
     details.update(camera);
     features.update(time,camera,env.state,details.lowQuality,dt);
+    wildlife.animate(time,camera);
     water.render(scene);
   }
   function resize(){camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);}
   window.addEventListener('resize',resize);
-  return {renderer,scene,camera,update,relics,assetsReady,modelStatus,textureStatus:materials.textureStatus,terrain,details,features,
+  return {renderer,scene,camera,update,relics,assetsReady,modelStatus,textureStatus:materials.textureStatus,terrain,details,features,wildlife,
     get lowQuality(){return details.lowQuality;},
     setQuality(low){details.setQuality(low);renderer.setPixelRatio(low?1:Math.min(devicePixelRatio,1.7));renderer.setSize(innerWidth,innerHeight);},
     removeRelic(id){const m=relics.get(id);if(m){scene.remove(m);relics.delete(id);}}

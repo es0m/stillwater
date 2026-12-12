@@ -194,7 +194,30 @@ pointer lock is unavailable. Coarse-pointer devices get on-screen swim buttons.
 
 The map (**M**) shows your X/Z position and a world-aligned 100 m coordinate
 grid. Point or tap the chart to inspect coordinates; positive X is east and
-positive Z is south. A highlighted triangle marks the **Drowned Labyrinth's
+positive Z is south. Pink **R1-R4** markers identify the coral gardens, with
+names, coordinates and approximate floor depths below the chart. The nearest,
+**Sunwash Reef**, is northwest of the dock at **X -36, Z 54**, about **18 m**
+deep. Kelp leaves open windows over the gardens. Seeded L-system antlers and
+lace fans, plus recursively layered plate colonies, attach to the actual steep
+terrain normals, including the Azure Eye shaft. Instanced meshes provide real
+branches and shelf edges; spatial spacing, water-volume probes and puzzle
+clearance preserve swim-throughs rather than covering walls with flat decals.
+Cyan **C1-C4** markers locate four descending cliff systems: **The Lace Grotto**
+(X -145, Z 130, entrance 10 m / final chamber 70 m), **Blueglass Cave**
+(X -380, Z -190, 63 m / 120 m), **The Cinder Bloom** (X 380, Z -240,
+98 m / 136 m), and **The Leaching Deep** (X 340, Z 42, 58 m / 122 m).
+Depths describe chamber centres; their floors can be deeper than your suit rating.
+Each has linked passages and intermediate rooms, three small early residents,
+and one large terminal guardian: a moray, ice octopus, vent crab or chemical
+octopus. Ice crystals, luminous reef/vent growth or leaking industrial remains
+physically illuminate the final chamber and its resident. Connecting passages
+remain dark: bring a lamp and enough air for the return.
+Cold, heat and radiation protection still apply throughout the respective systems.
+Residents warn before attacking, stop at their den boundaries, respect rock
+occlusion, and recover between strikes. Swim above crab claws or retreat during
+a windup; juveniles cause less damage, while guardians have larger collision and
+attack envelopes but longer telegraphs. Menus pause encounters.
+A highlighted triangle marks the **Drowned Labyrinth's
 Underlake approach: X -174, Z -314.5, depth 82 m**. Enter the Underlake through
 the sanctuary gate, follow its western tunnel and cross the maze to the sealed
 sluice. There is only one crank socket, on the maze side. The chamber behind
@@ -244,10 +267,11 @@ expedition data; previous browser saves remain compatible.
 ### Endings and rebirths
 
 Recover Vale's recorder, open the sluice and examine the chamber with **E**.
-Choose one of nine responses there (also available in **Objects / I** while
+Choose one of ten responses there (also available in **Objects / I** while
 nearby): answer the light, approach the glass, pull isolation, engage the ancient
 mechanism, transmit the rescue code, pull the giant drain plug, pull the forbidden
-second lever, press RESET, or release the black-hole anchor. Each has a different animated finale,
+second lever, press RESET, release the black-hole anchor, or authorize Cathedral launch.
+Each has a different animated finale,
 captions, reduced-motion support and a skip control. These are branching endings,
 not random rewards.
 
@@ -259,6 +283,11 @@ Both debug entry points are absent from production builds, including `npm run pr
 The RESET console's small print reads "this will reset your stats, your player will
 start all over again"; its sequence pulls out of first person as the diver turns
 to face the controlling camera.
+
+**The Cathedral was an engine** opens the actual weathered outcrop into eight
+rock panels, inverts the enormous engine, and rotates six lake/shore sections
+into a ship. Water cascades away before ignition, ascent and departure for the
+stars. Reduced motion uses stationary storyboards without omitting those reveals.
 
 Completing or skipping a finale awards **Rebirths +1** and begins a new expedition
 at camp. **Equipment, credits, tools, relics, fragments, missions, chests and gates
@@ -272,7 +301,8 @@ layouts from a new deterministic seed. Landmark anchors and key connections stay
 fixed for progression safety; this is not unconstrained random geography.
 Fragments remix, and the previous ending leaves decoy lights, an echo diver,
 containment warnings, displaced clockwork, false rescue beacons, a washed-up plug,
-broken forbidden lever, remembering console or impossible black lens. The answering
+broken forbidden lever, remembering console, impossible black lens or shed Cathedral
+nozzle petal bearing a star chart. The answering
 voice remembers your rebirth count. Settings offer an optional harder next cycle
 with extra silt and gas consumption; difficulty does not increase automatically.
 
@@ -294,6 +324,19 @@ location, credits, oxygen, discoveries or equipment.
   nets are extracted at startup and partitioned into 96-meter chunks for
   independent frustum and underwater fog-distance culling. Swimming queries the same field with substepped wall-sliding
   collision, avoiding separate, disconnected cave rooms.
+- A periodic, seeded height/displacement map adds real relief to the shared
+  terrain/collision field, with steeper coastal escarpments and an 80-ring
+  mountain mesh carrying gullies, scree and ridges. Azure Eye now joins the
+  southern mainland through a shallow limestone platform; its shaft and
+  eastern submerged arch remain open.
+- Cathedral's shared rock/collision mass has asymmetric eroded shoulders, deep
+  joint gullies and repeated bedding ledges, rather than a smooth dome. Its
+  chamber, entrance corridor and open skylight retain their original clearance.
+- Other steep natural surfaces, including cave and metaball passage walls, carry
+  real bedding, cross-joints and erosion gullies in the shared density field.
+  World-space cutback is bounded; horizontal supports, thin shells and artificial
+  puzzle walls are protected. Fractured boulders, mountain relief and restrained
+  filtered mineral finishing complement the geometry rather than replacing it.
 - Two-meter terrain sampling with density-gradient normals; smoother cave/bed
   transitions and triplanar silt/limestone blending by surface slope, retaining
   above-water grass colors. Generated image surfaces are layered with seeded
@@ -317,9 +360,13 @@ location, credits, oxygen, discoveries or equipment.
   and matching animated WebGL 1 depth geometry keep their lighting and water
   occlusion aligned. Filtered veins, wet leaf roughness, oxidized bronze patches
   and warped marble mineral threads add detail without distant shimmer.
-- Eight seeded, surface-attached branching-coral and sea-fan templates vary
-  actual branching, proportions and silhouette, not just color or scale.
-  These join ribbed hollow barrel/tube sponges, stalactites/stalagmites and
+- Eight seeded reef forms include dense branching colonies, ridged brain
+  mounds, layered scroll/plate corals and reticulated sea fans with actual
+  cross-veins and polyp cups. Coherent reef gardens sit on limestone substrate,
+  with pore-height textures adding fine corallite relief. Floor and wall colonies
+  share garden-biased gold, pink, violet, turquoise, blue and cream patches;
+  their richer colours remain light-reactive rather than emissive. These join ribbed
+  hollow barrel/tube sponges, folded and layered flowstone formations and
   stemmed bioluminescent caps. Placement preserves
   cave entrances, region viewpoints, relic clearance and landmark silhouettes;
   cached static clearance metadata avoids repeated cave-vector allocation.
@@ -336,7 +383,9 @@ location, credits, oxygen, discoveries or equipment.
   increases absorption. Submerged cameras retain their separate region fog.
 - Upward underwater views restrict above-water detail to the roughly
   48.6-degree Snell window, with depth/path-dependent sky absorption and an
-  ambient-water reflection approximation beyond the critical angle.
+  ambient-water reflection approximation beyond the critical angle. Regional
+  haze now colors the surface, sky and distant geometry consistently, while
+  radial compositing extinguishes distant silhouettes and emissive objects.
 - Seeded fish schools and the Keeper use bounded habitat steering instead of
   circular orbits, with separation, surface/terrain avoidance and swept body
   clearance against the same density field used for diver collision. Fixed
@@ -348,9 +397,12 @@ location, credits, oxygen, discoveries or equipment.
   Landmark assemblies, treasures and the sturgeon use distance LOD. Area
   culling, terrain chunks and the existing spatial vegetation batches limit
   the expanded world's rendering cost.
-- Six locally bundled Image Intelligence material sets: limestone, marble,
-  timber, oxidized bronze, weathered painted alloy and silt. Repeating albedo
-  and packed relief/roughness/metalness maps give different surfaces distinct
+- Frostmere has bevel-shouldered hexagonal crystal clusters, smaller satellite
+  shards, icy rock ledges and hanging brinicles rather than single cones.
+  Seven locally bundled Image Intelligence material sets cover limestone,
+  marble, timber, oxidized bronze, weathered painted alloy, silt and blue ice.
+  Updated karst, shell/gravel lakebed and frost images provide repeating albedo
+  and packed relief/roughness/metalness maps, giving different surfaces distinct
   responses; missing images retain procedural fallback materials. Images use
   power-of-two dimensions and ordinary WebGL 1 texture sampling.
 - Procedurally eroded masonry preserves flat bearing planes. The aircraft has

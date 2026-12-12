@@ -4,10 +4,15 @@ import { existsSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 
 const args=process.argv.slice(2),source=args[args.indexOf('--source')+1],refined=args[args.indexOf('--refined')+1];
-if(!args.includes('--source')||!args.includes('--refined'))throw new Error('Supply --source and --refined Image Intelligence output folders.');
+const natural=args.includes('--natural');
+if(!args.includes('--source')||(!natural&&!args.includes('--refined')))throw new Error('Supply --source and --refined folders, or --natural --source.');
 const output=resolve('public','textures');
 await mkdir(output,{recursive:true});
-const entries=[
+const entries=natural?[
+  {id:'limestone',folder:source,file:'weathered-karst.png',crop:[0,0,1,1],roughness:.88,relief:.9},
+  {id:'silt',folder:source,file:'living-lakebed.png',crop:[0,0,1,1],roughness:.94,relief:.7},
+  {id:'ice',folder:source,file:'frosted-blue-ice.png',crop:[0,0,1,1],roughness:.32,relief:.65},
+]:[
   {id:'silt',folder:source,file:'lakebed-silt.png',crop:[.04,.76,.2,.2],roughness:.94,relief:.2},
   {id:'limestone',folder:refined,file:'limestone-surface.png',crop:[.02,.02,.96,.96],roughness:.89,relief:.55},
   {id:'marble',folder:refined,file:'marble-surface.png',crop:[.035,.035,.40,.40],roughness:.72,relief:.13},
@@ -21,7 +26,7 @@ try{
   const page=await browser.newPage();
   for(const entry of entries){
     const bytes=await readFile(join(entry.folder,entry.file));
-    const result=await page.evaluate(async({data,entry})=>{
+    const result=await page.evaluate(async({data,entry,natural})=>{
       const image=new Image();image.src=`data:image/png;base64,${data}`;await image.decode();
       const size=512,canvas=document.createElement('canvas');canvas.width=canvas.height=size;
       const ctx=canvas.getContext('2d',{willReadFrequently:true}),[x,y,w,h]=entry.crop;
@@ -49,14 +54,17 @@ try{
       }
       ctx.putImageData(original,0,0);
       const color=canvas.toDataURL('image/jpeg',.9).split(',')[1],detail=ctx.createImageData(size,size);
+      bc.clearRect(0,0,size,size);bc.filter=natural?'blur(1.5px)':'none';bc.drawImage(canvas,0,0);
+      const reliefPixels=bc.getImageData(0,0,size,size).data;
       for(let y=0;y<size;y++)for(let x=0;x<size;x++){
         const i=(y*size+x)*4,r=pixels[i]/255,g=pixels[i+1]/255,b=pixels[i+2]/255,luma=r*.2126+g*.7152+b*.0722;
         const patina=Math.max(0,Math.min(1,(g-r+.07)*4));
         const metal=entry.id==='bronze'?.95-patina*.75:entry.id==='alloy'?.15+Math.max(0,1-Math.abs(r-b)*12)*.65:0;
         let hash=Math.imul(x^Math.imul(y,374761393),668265263);
         hash=Math.imul(hash^(hash>>>13),1274126177);
-        const grain=((hash>>>0)/4294967296-.5)*.07;
-        detail.data[i]=Math.max(0,Math.min(255,128+(luma-.5)*entry.relief*180+grain*255));
+        const grain=natural?0:((hash>>>0)/4294967296-.5)*.07;
+        const height=(reliefPixels[i]*.2126+reliefPixels[i+1]*.7152+reliefPixels[i+2]*.0722)/255;
+        detail.data[i]=Math.max(0,Math.min(255,128+(height-.5)*entry.relief*180+grain*255));
         detail.data[i+1]=Math.min(255,(entry.roughness+(entry.id==='bronze'?patina*.3:0)+(luma-.5)*.08)*255);
         detail.data[i+2]=metal*255;detail.data[i+3]=255;
       }
@@ -65,13 +73,14 @@ try{
       for(let x=0;x<size;x++)for(let c=0;c<3;c++){const a=x*4+c,b=((size-1)*size+x)*4+c;detail.data[a]=detail.data[b]=(detail.data[a]+detail.data[b])/2;}
       ctx.putImageData(detail,0,0);
       return{color,detail:canvas.toDataURL('image/png').split(',')[1]};
-    },{data:bytes.toString('base64'),entry});
+    },{data:bytes.toString('base64'),entry,natural});
     for(const [key,ext]of[['color','jpg'],['detail','png']])await writeFile(join(output,`${entry.id}-${key}.${ext}`),Buffer.from(result[key],'base64'));
     console.log(`Prepared ${entry.id}: albedo + packed relief/roughness/metalness`);
   }
+  const previous=natural?JSON.parse(await readFile(join(output,'manifest.json'),'utf8')):null;
   await writeFile(join(output,'manifest.json'),JSON.stringify({
     source:'Generated with the Image Intelligence MCP create_assets tool; cropped, illumination-balanced and edge-blended locally.',
     size:512,albedoColorSpace:'sRGB',detailChannels:{r:'approximate relief',g:'roughness',b:'metalness'},
-    materials:entries.map(({folder,...entry})=>entry),
+    materials:[...(previous?.materials||[]).filter(e=>!entries.some(n=>n.id===e.id)),...entries.map(({folder,...entry})=>entry)],
   },null,2)+'\n');
 }finally{await browser.close();}

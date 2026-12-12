@@ -1,5 +1,7 @@
 import { relicIdentity } from './relic-data.js';
 import { WORLD_SEED, CYCLE } from './cycle.js';
+import { attachHabitatSystem } from './habitat-systems.js';
+import { weatherRockDensity } from './rock-weathering.js';
 export const SEED = WORLD_SEED;
 export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 export const lerp = (a, b, t) => a + (b - a) * t;
@@ -27,6 +29,23 @@ export function fbm(x,z,octaves=4){
   for(let i=0;i<octaves;i++){value+=noise(x,z)*amplitude;weight+=amplitude;const q=x;x=x*1.73-z*.91+17.3;z=q*.91+z*1.73-29.1;amplitude*=.5;}
   return value/weight;
 }
+const RELIEF_SIZE=128,RELIEF_SPAN=192;
+let reliefMap;
+export function reliefHeight(x,z){
+  if(!reliefMap){
+    reliefMap=new Float32Array(RELIEF_SIZE*RELIEF_SIZE);
+    for(let j=0;j<RELIEF_SIZE;j++)for(let i=0;i<RELIEF_SIZE;i++){
+      const a=i/RELIEF_SIZE*Math.PI*2,b=j/RELIEF_SIZE*Math.PI*2;
+      const u=Math.cos(a)*3+Math.sin(b)*2,v=Math.sin(a)*3+Math.cos(b)*2,warp=fbm(u+13,v-9,3);
+      reliefMap[j*RELIEF_SIZE+i]=(1-Math.abs(noise(u*3+warp*2,v*3-warp)-.5)*2)*.7+fbm(u*7,v*7,3)*.3;
+    }
+  }
+  const u=((x/RELIEF_SPAN%1+1)%1)*RELIEF_SIZE,v=((z/RELIEF_SPAN%1+1)%1)*RELIEF_SIZE;
+  const i=Math.floor(u),j=Math.floor(v),a=u-i,b=v-j;
+  const p=reliefMap[j*RELIEF_SIZE+i]*(1-a)+reliefMap[j*RELIEF_SIZE+(i+1)%RELIEF_SIZE]*a;
+  const q=reliefMap[((j+1)%RELIEF_SIZE)*RELIEF_SIZE+i]*(1-a)+reliefMap[((j+1)%RELIEF_SIZE)*RELIEF_SIZE+(i+1)%RELIEF_SIZE]*a;
+  return p*(1-b)+q*b;
+}
 export const WORLD_LIMIT = 472;
 export const WORLD_BOTTOM = -150;
 export const LANDMARKS={
@@ -52,7 +71,20 @@ export function shorelineRadius(x,z){
 export const AZURE_EYE = {
   id: 'azure-eye', name: 'Azure Eye', center: [-235, 0, 80], radius: 36,
   arch: [[-235, -11, 80], [-194, -10, 80]],
+  shelf: [[-235,99],[-225,140]],
 };
+export const REEF_GARDENS = [
+  {name:'Sunwash Reef',center:[-36,54],radius:17},
+  {name:'Western Coral Garden',center:[-145,58],radius:21},
+  {name:'Cathedral Drop',center:[-43,-48],radius:18},
+  {name:'Archive Terraces',center:[45,-95],radius:20},
+];
+export function eyeShelf(x,z){
+  const [a,b]=AZURE_EYE.shelf,dx=b[0]-a[0],dz=b[1]-a[1];
+  const t=clamp(((x-a[0])*dx+(z-a[1])*dz)/(dx*dx+dz*dz),0,1);
+  const distance=Math.hypot(x-a[0]-dx*t,z-a[1]-dz*t);
+  return {weight:(1-smooth(8+t*4,20+t*8,distance))*smooth(96,102,z),height:-.45+smooth(0,1,t)*4.3};
+}
 export function eyeProfile(x, z) {
   const dx = x - AZURE_EYE.center[0], dz = z - AZURE_EYE.center[2];
   const radius = Math.hypot(dx, dz * 1.08);
@@ -67,11 +99,14 @@ export function nearEye(x, z, margin = 0) {
 }
 export function floorHeight(x, z) {
   const r = shorelineRadius(x,z);
-  const edge = smooth(0.80, 1.15, r);
+  const softEdge=smooth(.80,1.15,r);
+  const edge=lerp(softEdge,softEdge*.38+smooth(.94,1.025,r)*.62,smooth(45,90,Math.hypot(x,z-162)));
   const north = smooth(100, -130, z);
   const basin = -13 - north * 46 - smooth(-170,-380,z)*46 + (noise(x * .033, z * .033) - .5) * 9;
   const shore = 7 + noise(x * .022, z * .022) * 20;
   let height = lerp(basin, shore, edge) + smooth(1.13, 1.5, r) * (12 + noise(x * .025 + 40, z * .025) * 43);
+  const protectedStation=1-smooth(22,45,Math.hypot(x,z-162));
+  height+=(reliefHeight(x,z)-.5)*(smooth(.7,1.2,r)*5+.45)*(1-protectedStation);
   for (const b of REGION_BASINS) {
     const [cx,cz]=b.center,distance=Math.hypot((x-cx)/b.radius[0],(z-cz)/b.radius[1]);
     if(distance<1.4)height=Math.min(height,lerp(b.depth+(noise(x*.09,z*.09)-.5)*1.5,height,smooth(.58,1.4,distance)));
@@ -83,24 +118,94 @@ export function floorHeight(x, z) {
     const p = eyeProfile(x, z);
     height = p.radius < p.shaft ? Math.min(height, p.bottom) : Math.max(height, p.top);
   }
+  if(z>96&&z<170&&x>-270&&x<-185){
+    const shelf=eyeShelf(x,z);
+    height=lerp(height,Math.max(height,shelf.height),shelf.weight);
+  }
   return height;
 }
 export const SLUICE_CHAMBER = {
   center: [-291,-82,-365.5], radius: [14,11,11],
   corridor: [[-291,-82,-365.5],[-254,-82,-365.5]], tunnel: 7,
 };
+export const CAVE_HABITATS = {
+  reef:{rock:'#a8b7a0',growth:'#d5aa9a',glow:'#85c9b0',fog:'#285f62',murk:.018},
+  ice:{rock:'#d8f1ff',growth:'#b7e5ff',glow:'#8bd7ff',fog:'#345c7d',murk:.017},
+  thermal:{rock:'#595266',growth:'#eb9a82',glow:'#ff9870',fog:'#543647',murk:.022},
+  chemical:{rock:'#777b69',growth:'#bbdc74',glow:'#c5f176',fog:'#354c37',murk:.026},
+};
+export function closestCaveHabitat(center){
+  const nearest=REGION_BASINS.map(b=>({id:b.id,d:Math.hypot((center[0]-b.center[0])/b.radius[0],(center[2]-b.center[1])/b.radius[1])})).sort((a,b)=>a.d-b.d)[0];
+  return nearest.d<1.6?(nearest.id==='frozen'?'ice':nearest.id==='thermal'?'thermal':nearest.id==='radiation'?'chemical':'reef'):'reef';
+}
 export const CAVES = [
   { id: 'cathedral', name: 'The Cathedral', center: [-94, -22, -9], radius: [24, 16, 29], entrance: [-68, -25, 4], exit: [-94, -22, -9], tunnel: 8, skylight: true },
   { id: 'hollow', name: 'The Lightless Hollow', center: [92, -42, -66], radius: [25, 17, 26], entrance: [64, -40, -48], exit: [92, -42, -66], tunnel: 8, skylight: false },
   { id: 'maze', name: 'The Drowned Labyrinth', center: [-220, -82, -340], radius: [57, 29, 48], entrance: [-174, -82, -314.5], exit: [-186, -82, -314.5], tunnel: 7, skylight: false },
   { id: 'caverns', name: 'The Underlake', center: [90, -108, -375], radius: [72, 30, 58], entrance: [110, -82, -300], exit: [80, -108, -365], tunnel: 11, skylight: false },
   { id: 'vault', name: 'The Spiral Vault', center: [300, -112, -385], radius: [40, 25, 39], entrance: [259, -112, -402], exit: [283, -112, -402], tunnel: 7, skylight: false },
-].map((c,i)=>({...c,radius:[c.radius[0],c.radius[1]+(CYCLE?Math.sin((SEED%997)*.17+i*2.7)*2.5:0),c.radius[2]],bounds:[
+  { id:'reef-grotto',name:'The Lace Grotto',region:'kelp',cliff:true,center:[-145,-18,159],radius:[15,9,16],entrance:[-145,-10,130],exit:[-145,-18,159],tunnel:5,skylight:false },
+  { id:'ice-grotto',name:'Blueglass Cave',region:'frozen',cliff:true,center:[-404,-64,-190],radius:[14,10,14],entrance:[-380,-63,-190],exit:[-404,-64,-190],tunnel:5,skylight:false },
+  { id:'vent-grotto',name:'The Cinder Bloom',region:'thermal',cliff:true,center:[404,-100,-240],radius:[15,10,14],entrance:[380,-98,-240],exit:[404,-100,-240],tunnel:5,skylight:false },
+  { id:'chemical-grotto',name:'The Leaching Deep',region:'radiation',cliff:true,center:[379,-68,42],radius:[14,10,14],entrance:[340,-58,42],exit:[379,-68,42],tunnel:5,skylight:false },
+].map((c,i)=>({...c,habitat:closestCaveHabitat(c.center),radius:[c.radius[0],c.radius[1]+(CYCLE?Math.sin((SEED%997)*.17+i*2.7)*2.5:0),c.radius[2]],bounds:[
   Math.min(c.center[0]-c.radius[0]-30,c.entrance[0]-c.tunnel),
   Math.max(c.center[0]+c.radius[0]+30,c.entrance[0]+c.tunnel),
   Math.min(c.center[2]-c.radius[2]-30,c.entrance[2]-c.tunnel),
   Math.max(c.center[2]+c.radius[2]+30,c.entrance[2]+c.tunnel),
-]}));
+]})).map(attachHabitatSystem).map(compileCaveField);
+function fieldEllipsoid(center,radius){
+  return {center,radius,ix:1/radius[0],iy:1/radius[1],iz:1/radius[2],min:Math.min(radius[0],radius[1],radius[2])};
+}
+function fieldSegment(a,b,radius){
+  const dx=b[0]-a[0],dy=b[1]-a[1],dz=b[2]-a[2];
+  return {a,dx,dy,dz,inverseLength:1/(dx*dx+dy*dy+dz*dz),radius};
+}
+function compileCaveField(c){
+  c.field={
+    body:fieldEllipsoid([c.center[0],c.center[1]+8,c.center[2]],[c.radius[0]+10,c.radius[1]+12,c.radius[2]+10]),
+    inner:fieldEllipsoid(c.center,c.radius),entrance:fieldSegment(c.entrance,c.exit,c.tunnel),
+    shell:fieldEllipsoid(c.center,[c.radius[0]+4,c.radius[1]+4,c.radius[2]+4]),
+    skylight:c.skylight?fieldSegment(c.center,[c.center[0]-4,25,c.center[2]-3],6):null,
+  };
+  if(c.system){
+    c.field.rooms=c.system.rooms.map(r=>({
+      inner:fieldEllipsoid(r.center,r.radius),outer:fieldEllipsoid(r.center,r.radius.map(v=>v+7)),
+    }));
+    c.field.segments=c.system.route.slice(1).map((p,i)=>({
+      inner:fieldSegment(c.system.route[i],p,c.system.tunnel),
+      outer:i?fieldSegment(c.system.route[i],p,c.system.tunnel+7):null,
+    }));
+  }
+  return c;
+}
+function ellipsoidValue(x,y,z,s,best=-Infinity){
+  const dx=(x-s.center[0])*s.ix,dy=(y-s.center[1])*s.iy,dz=(z-s.center[2])*s.iz;
+  if((1-Math.max(Math.abs(dx),Math.abs(dy),Math.abs(dz)))*s.min<=best)return best;
+  return Math.max(best,(1-Math.sqrt(dx*dx+dy*dy+dz*dz))*s.min);
+}
+function segmentValue(x,y,z,s,best=-Infinity){
+  const ax=x-s.a[0],ay=y-s.a[1],az=z-s.a[2];
+  const t=clamp((ax*s.dx+ay*s.dy+az*s.dz)*s.inverseLength,0,1);
+  const dx=ax-t*s.dx,dy=ay-t*s.dy,dz=az-t*s.dz;
+  if(Math.max(Math.abs(dx),Math.abs(dy),Math.abs(dz))>=s.radius-best)return best;
+  return Math.max(best,s.radius-Math.sqrt(dx*dx+dy*dy+dz*dz));
+}
+export function caveContains(c,x,y,z,padding=2){
+  if(x<c.bounds[0]||x>c.bounds[1]||z<c.bounds[2]||z>c.bounds[3])return false;
+  if(c.system){
+    for(const room of c.system.rooms){
+      const dx=(x-room.center[0])/(room.radius[0]+padding),dy=(y-room.center[1])/(room.radius[1]+padding),dz=(z-room.center[2])/(room.radius[2]+padding);
+      if(dx*dx+dy*dy+dz*dz<1)return true;
+    }
+    for(const segment of c.field.segments)if(segmentValue(x,y,z,segment.inner,-padding)>-padding)return true;
+    return false;
+  }
+  return Math.hypot((x-c.center[0])/(c.radius[0]+padding),(y-c.center[1])/(c.radius[1]+padding),(z-c.center[2])/(c.radius[2]+padding))<1.1;
+}
+export function caveAt(x,y,z){
+  return CAVES.find(c=>caveContains(c,x,y,z));
+}
 export const TUNNEL_NODES = [
   [-179,-82,-314.5,14],[-158,-84,-325,14],[-137,-87,-339,14],[-116,-90,-352,14],
   [-94,-93,-363,14],[-72,-96,-371,14],[-50,-99,-375,14],[-28,-102,-379,14],
@@ -150,25 +255,65 @@ export const PUZZLE_GATES = [
   { id: 'temple-door', unlock: 'temple-open', position: [...CAVES[3].entrance], size: [18, 30, 2] },
 ];
 function ellipsoid(x, y, z, center, radii) {
-  return (1 - Math.hypot((x - center[0]) / radii[0], (y - center[1]) / radii[1], (z - center[2]) / radii[2])) * Math.min(...radii);
+  const dx=(x-center[0])/radii[0],dy=(y-center[1])/radii[1],dz=(z-center[2])/radii[2];
+  return (1-Math.sqrt(dx*dx+dy*dy+dz*dz))*Math.min(radii[0],radii[1],radii[2]);
 }
 function capsule(x, y, z, a, b, r) {
   const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
   const t = clamp(((x - a[0]) * dx + (y - a[1]) * dy + (z - a[2]) * dz) / (dx * dx + dy * dy + dz * dz), 0, 1);
   return r - Math.hypot(x - a[0] - t * dx, y - a[1] - t * dy, z - a[2] - t * dz);
 }
+function cathedralOutcrop(x,y,z,c,body) {
+  const dx=x-c.center[0],dz=z-c.center[2],height=y-c.center[1];
+  const u=dx*.86+dz*.51,v=dz*.86-dx*.51;
+  const phase=((height+u*.16-v*.09)%6+6)%6;
+  const bedding=(smooth(0,.9,phase)-smooth(2,6,phase))*2.2-.65;
+  // Meter-scale bedding and intersecting V joints survive the two-meter terrain grid.
+  const joints=Math.max(
+    Math.max(0,1-Math.abs(u+v*.19-10)/4.2),
+    Math.max(0,1-Math.abs(u-v*.13+13)/3.6)*.85,
+    Math.max(0,1-Math.abs(v+u*.27-8)/4.8)*.8,
+  );
+  const shoulder=Math.max(0,1-Math.abs(u+7)/13)*Math.max(0,1-Math.abs(v+12)/23)*3.8;
+  const facets=Math.min(
+    32-u*.84-v*.34-(height-8)*.32,
+    31+u*.73-v*.38-(height-8)*.22,
+    35+u*.22+v*.9-(height-8)*.38,
+    34-u*.14-v*.94-(height-8)*.26,
+  );
+  const crest=Math.min(35+u*.15-v*.09,35-u*.25+v*.06,37+u*.05+v*.3)-height;
+  const weathered=Math.min(body+shoulder+bedding-joints*4.8,facets+bedding*.6,crest-joints*3+bedding*.35);
+  // Preserve a continuous shell around the original chamber; all openings are carved afterwards.
+  const shell=ellipsoidValue(x,y,z,c.field.shell);
+  return Math.max(shell,lerp(body,weathered,smooth(-22,-7,height)));
+}
 // Positive is solid. This same field drives both mesh extraction and swimming collision.
-export function density(x, y, z, floor = floorHeight(x, z)) {
+function unweatheredDensity(x, y, z, floor = floorHeight(x, z), column=null) {
+  if(column?.plain)return floor-y;
   let d = floor - y, cavity = -Infinity;
-  for (const c of CAVES) {
+  const caves=column?.caves||CAVES;
+  for (let ci=0;ci<caves.length;ci++) {
+    const c=caves[ci],f=c.field;
     if (x<c.bounds[0]||x>c.bounds[1]||z<c.bounds[2]||z>c.bounds[3]) continue;
+    if(c.system&&(y<c.system.densityY[0]||y>c.system.densityY[1]))continue;
     // Blend the rock mass into the lakebed instead of leaving a sharp CSG crease.
     const warp=(noise(x*.06+y*.025,z*.06)-.5)*1.6;
-    const body = ellipsoid(x+warp, y, z-warp*.7, [c.center[0], c.center[1] + 8, c.center[2]], [c.radius[0] + 10, c.radius[1] + 12, c.radius[2] + 10]);
+    let body = ellipsoidValue(x+warp,y,z-warp*.7,f.body);
+    if(c.system){
+      for(const room of f.rooms)body=ellipsoidValue(x,y,z,room.outer,body);
+      // The entrance capsule opens through the cliff; wrapping its outer end would cap the mouth.
+      for(let i=1;i<f.segments.length;i++)body=segmentValue(x,y,z,f.segments[i].outer,body);
+    }
+    if(c.id==='cathedral')body=cathedralOutcrop(x,y,z,c,body);
     const blend = Math.max(3.2 - Math.abs(d - body), 0) / 3.2;
     d = Math.max(d, body) + blend * blend * .8;
-    let carve = Math.max(ellipsoid(x+warp*.45, y+warp*.2, z-warp*.35, c.center, c.radius), capsule(x, y, z, c.entrance, c.exit, c.tunnel));
-    if (c.skylight) carve = Math.max(carve, capsule(x, y, z, c.center, [c.center[0] - 4, 25, c.center[2] - 3], 6));
+    let carve = ellipsoidValue(x+warp*.45,y+warp*.2,z-warp*.35,f.inner);
+    carve=segmentValue(x,y,z,f.entrance,carve);
+    if(c.system){
+      for(const room of f.rooms)carve=ellipsoidValue(x,y,z,room.inner,carve);
+      for(const segment of f.segments)carve=segmentValue(x,y,z,segment.inner,carve);
+    }
+    if (c.skylight) carve=segmentValue(x,y,z,f.skylight,carve);
     cavity = Math.max(cavity, carve);
     d = Math.min(d, -carve);
   }
@@ -180,7 +325,8 @@ export function density(x, y, z, floor = floorHeight(x, z)) {
   if (nearEye(x, z)) {
     const p = eyeProfile(x, z);
     d = Math.max(d, p.top - y);
-    d = Math.min(d, Math.max(p.radius - p.shaft, p.bottom - y));
+    const wallRelief=Math.sin(y*1.7+Math.atan2(z-AZURE_EYE.center[2],x-AZURE_EYE.center[0])*7)*.14+(noise(x*.7+y*.8,z*.7)-.5)*.22;
+    d = Math.min(d, Math.max(p.radius - p.shaft+wallRelief, p.bottom - y));
     d = Math.min(d, -capsule(x, y, AZURE_EYE.center[2] + (z - AZURE_EYE.center[2]) * .78, ...AZURE_EYE.arch, 4.8));
   } else if (x > AZURE_EYE.center[0] && x < AZURE_EYE.arch[1][0] + 8 && Math.abs(z - AZURE_EYE.center[2]) < 8) {
     d = Math.min(d, -capsule(x, y, AZURE_EYE.center[2] + (z - AZURE_EYE.center[2]) * .78, ...AZURE_EYE.arch, 4.8));
@@ -197,6 +343,85 @@ export function density(x, y, z, floor = floorHeight(x, z)) {
     }
   }
   return d;
+}
+export function rockGradientBound(x,z){
+  const h=.75;
+  const dx=(floorHeight(x+h,z)-floorHeight(x-h,z))/(2*h);
+  const dz=(floorHeight(x,z+h)-floorHeight(x,z-h))/(2*h);
+  return Math.max(2,(Math.abs(dx)+Math.abs(dz)+2)*1.25);
+}
+export function densityColumn(x,z){
+  const h=.75,floor=floorHeight(x,z);
+  const left=floorHeight(x-h,z),right=floorHeight(x+h,z),back=floorHeight(x,z-h),front=floorHeight(x,z+h);
+  const gx=(right-left)/(2*h),gz=(front-back)/(2*h);
+  const gradient=[gx,-1,gz,Math.sqrt(gx*gx+1+gz*gz)];
+  const gradientBound=Math.max(2,(Math.abs(gx)+Math.abs(gz)+2)*1.25);
+  const caves=CAVES.filter(c=>x>=c.bounds[0]-12&&x<=c.bounds[1]+12&&z>=c.bounds[2]-12&&z<=c.bounds[3]+12);
+  const eye=nearEye(x,z,12)||(x>AZURE_EYE.center[0]-12&&x<AZURE_EYE.arch[1][0]+20&&Math.abs(z-AZURE_EYE.center[2])<20);
+  const tunnels=x>TUNNEL_BOUNDS[0][0]-12&&x<TUNNEL_BOUNDS[0][1]+12&&z>TUNNEL_BOUNDS[2][0]-12&&z<TUNNEL_BOUNDS[2][1]+12;
+  const sluice=x>-317&&x<-235&&Math.abs(z-SLUICE_CHAMBER.center[2])<30;
+  const column={floor,gradient,gradientBound,caves,plain:!caves.length&&!eye&&!tunnels&&!sluice};
+  let heights=null;
+  function height(a,c){
+    if(a===x){
+      if(c===z)return floor;
+      if(c===z-h)return back;
+      if(c===z+h)return front;
+    }else if(c===z){
+      if(a===x-h)return left;
+      if(a===x+h)return right;
+    }
+    if(!heights)heights=new Map();
+    const key=`${a},${c}`;
+    if(heights.has(key))return heights.get(key);
+    if(heights.size>=64)heights.clear();
+    const value=floorHeight(a,c);heights.set(key,value);return value;
+  }
+  column.sample=(a,b,c)=>unweatheredDensity(a,b,c,height(a,c),column);
+  return column;
+}
+// Exact floating-point keys reuse body-shell probes without moving any collision surface.
+const RUNTIME_COLUMNS=2048,runtimeColumns=new Map(),runtimeSlots=new Array(RUNTIME_COLUMNS);
+let runtimeCursor=0;
+function runtimeColumn(x,z){
+  let row=runtimeColumns.get(x);
+  const cached=row?.get(z);
+  if(cached)return cached;
+  const previous=runtimeSlots[runtimeCursor];
+  if(previous){
+    const oldRow=runtimeColumns.get(previous.x);
+    oldRow.delete(previous.z);
+    if(!oldRow.size)runtimeColumns.delete(previous.x);
+  }
+  const column=densityColumn(x,z);
+  column.x=x;column.z=z;
+  column.supports=SUPPORT_BOXES.filter(b=>Math.abs(x-b.position[0])<=b.size[0]/2+2&&Math.abs(z-b.position[2])<=b.size[2]/2+2);
+  row=runtimeColumns.get(x);
+  if(!row){row=new Map();runtimeColumns.set(x,row);}
+  row.set(z,column);runtimeSlots[runtimeCursor]=column;
+  runtimeCursor=(runtimeCursor+1)%RUNTIME_COLUMNS;
+  return column;
+}
+export function density(x,y,z,floor,gradientBound,column=null){
+  if(floor===undefined&&gradientBound===undefined&&!column){
+    column=runtimeColumn(x,z);floor=column.floor;gradientBound=column.gradientBound;
+  }
+  const fixedFloor=floor!==undefined&&gradientBound===undefined;
+  const value=unweatheredDensity(x,y,z,floor,column);
+  if(gradientBound===undefined){
+    if(fixedFloor)gradientBound=2;
+    else gradientBound=rockGradientBound(x,z);
+  }
+  if(Math.abs(value)>=6*gradientBound)return value;
+  // This outcrop already has dedicated meter-scale erosion and bedding shelves.
+  const cathedral=CAVES[0];
+  if(x>cathedral.bounds[0]&&x<cathedral.bounds[1]&&z>cathedral.bounds[2]&&z<cathedral.bounds[3]&&y>cathedral.center[1]+7)return value;
+  // Keep the Eye's narrow mainland footbridge connected while its surrounding cliffs weather.
+  if(z>96&&z<148&&x>-253&&x<-207&&eyeShelf(x,z).weight>.05&&y>-4)return value;
+  if(MAZES.some(m=>Math.abs(x-m.center[0])<m.width*m.cell/2+5&&Math.abs(z-m.center[2])<m.height*m.cell/2+5&&Math.abs(y-m.center[1])<44))return value;
+  if(x>-310&&x<-249&&Math.abs(z-SLUICE_CHAMBER.center[2])<16&&Math.abs(y-SLUICE_CHAMBER.center[1])<18)return value;
+  // A fifth argument identifies terrain's prefetched local floor, not a spatially constant override.
+  return weatherRockDensity(x,y,z,value,column?column.sample:fixedFloor?(a,b,c)=>unweatheredDensity(a,b,c,floor):unweatheredDensity,gradientBound,column?.plain?column.gradient:undefined);
 }
 export const FIELD_STATION = {
   deckY:2.6,porchY:6.6,stairX:13,stairStart:155.1,stairRun:.48,stairCount:12,
@@ -227,10 +452,17 @@ export const SUPPORT_BOXES=[
   {position:[SANCTUARY.center[0],(SANCTUARY.bottomY+SANCTUARY.floorY-2.5)/2,SANCTUARY.center[1]],size:[44,SANCTUARY.floorY-2.5-SANCTUARY.bottomY,48]},
 ];
 export function solidDensity(x,y,z){
-  let d=density(x,y,z);
-  for(const b of SUPPORT_BOXES){
-    if(Math.abs(x-b.position[0])>b.size[0]/2+2||Math.abs(z-b.position[2])>b.size[2]/2+2)continue;
-    d=Math.max(d,Math.min(...[x,y,z].map((v,i)=>b.size[i]/2-Math.abs(v-b.position[i]))));
+  const column=runtimeColumn(x,z);
+  const cached=column.solids;
+  if(cached)for(let i=0;i<cached.length;i+=2)if(cached[i]===y)return cached[i+1];
+  let d=density(x,y,z,column.floor,column.gradientBound,column);
+  for(const b of column.supports){
+    d=Math.max(d,Math.min(b.size[0]/2-Math.abs(x-b.position[0]),b.size[1]/2-Math.abs(y-b.position[1]),b.size[2]/2-Math.abs(z-b.position[2])));
+  }
+  if(!cached)column.solids=[y,d];
+  else{
+    if(cached.length>=16)cached.splice(0,2);
+    cached.push(y,d);
   }
   return d;
 }
@@ -327,7 +559,7 @@ export function equipmentReady(gear, owned) {
 export function regionAt(x, y, z) {
   if (y > -2) return REGIONS[0];
   if(Math.hypot(...SLUICE_CHAMBER.center.map((v,i)=>([x,y,z][i]-v)/(SLUICE_CHAMBER.radius[i]+2)))<1.12)return REGIONS.find(r=>r.id==='maze');
-  for (const c of CAVES) if (Math.hypot((x - c.center[0]) / (c.radius[0] + 2), (y - c.center[1]) / (c.radius[1] + 2), (z - c.center[2]) / (c.radius[2] + 2)) < 1.12) return REGIONS.find(r => r.id === c.id);
+  for (const c of CAVES) if (caveContains(c,x,y,z)) return REGIONS.find(r => r.id === (c.region||c.id));
   if(tunnelPotential(x,y,z)>1)return REGIONS.find(r=>r.id==='caverns');
   for (const r of REGIONS) if (r.bounds && Math.hypot(...r.target.map((v,i) => ([x,y,z][i] - v) / r.bounds[i])) < 1) return r;
   if (z < -90 && z > -185 && Math.abs(x)<110 && y < -38 || y < -51 && Math.abs(x)<135 && z > -185 && z < 20) return REGIONS[4];
@@ -341,7 +573,7 @@ export function canEnter(region, owned) {
   return EQUIPMENT.slice(0, index + 1).every(e => owned.includes(e.id));
 }
 export function lightAt(x, y, z, daylight) {
-  const c = CAVES.find(c => Math.hypot((x - c.center[0]) / c.radius[0], (y - c.center[1]) / c.radius[1], (z - c.center[2]) / c.radius[2]) < 1);
+  const c = caveAt(x,y,z);
   const sealed=x<-250&&Math.abs(z-SLUICE_CHAMBER.center[2])<14&&Math.abs(y-SLUICE_CHAMBER.center[1])<14;
   const cave = c ? (c.skylight ? .48 : .035) : sealed||tunnelPotential(x,y,z)>1 ? .035 : 1;
   return .025 + daylight * Math.exp(-Math.max(0, -y) * .028) * cave;

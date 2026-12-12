@@ -1,8 +1,10 @@
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { random, noise, fbm, smooth } from './world-data.js';
+import { random, noise, fbm, smooth, reliefHeight } from './world-data.js';
+import { reefGeometry, caveFormationGeometry } from './natural-geometry.js';
 
 const TAU = Math.PI * 2;
+const triangle = phase => 1 - Math.abs((phase - Math.floor(phase)) * 2 - 1);
 
 function cellularEdge(x,y,z,seed){
   const ix=Math.floor(x),iy=Math.floor(y),iz=Math.floor(z);
@@ -96,14 +98,23 @@ export function rockGeometry(seed = 1, detail = 4) {
   geometry.deleteAttribute('uv');
   geometry = mergeVertices(geometry);
   const positions = geometry.attributes.position;
+  const angle=seed*2.399963,ca=Math.cos(angle),sa=Math.sin(angle);
   for (let i = 0; i < positions.count; i++) {
     const x = positions.getX(i), y = positions.getY(i), z = positions.getZ(i);
     const warp=fbm(x*2+seed,z*2+y*.8,3)-.5,qx=x+warp*.18,qz=z-warp*.13;
     const broad = fbm(qx * 2.3 + seed, qz * 2.3 + y * 1.7,4);
     const grain = noise(qx * 8 + y * 3 + seed, qz * 8 - y * 4);
     const fracture=1-smooth(.015,.09,cellularEdge(qx*2.7,y*2.7,qz*2.7,seed));
-    const bed=Math.sin(y*12+warp*5)*.012;
-    const radius = .82 + broad * .32 + grain * .045 - fracture*.055 + bed;
+    const bed=triangle(y*2.4+qx*.21+warp*.18);
+    const bedding=(1-smooth(.03,.24,bed))*.055;
+    const u=x*ca+z*sa,v=z*ca-x*sa;
+    // Intersect oblique cleavage planes instead of merely roughening a sphere.
+    const cleavage=Math.min(
+      .84/Math.max(.001,u*.91+y*.23+v*.34),
+      .89/Math.max(.001,-u*.43+y*.38+v*.82),
+      .86/Math.max(.001,u*.21-y*.56-v*.8),
+    );
+    const radius = Math.min(cleavage,.82 + broad * .32 + grain * .028 - fracture*.055 - bedding);
     positions.setXYZ(i, x * radius, y * radius * .84, z * radius);
   }
   geometry.computeVertexNormals();
@@ -198,8 +209,7 @@ export function coralGeometry(seed = 1, fan = false) {
   return mergeGeometries(parts);
 }
 
-// Each template stays within the original 15-tube / 8-tip coral's topology.
-export const CORAL_VARIANT_BUDGET = Object.freeze({ vertices: 1152, indices: 4686, radius: .8, height: 1.9 });
+export const CORAL_VARIANT_BUDGET = Object.freeze({ vertices: 16000, indices: 65000, radius: .8, height: 1.9 });
 
 /**
  * Eight reusable, grounded templates: coral0..3 (branching), then fan0..3.
@@ -207,109 +217,31 @@ export const CORAL_VARIANT_BUDGET = Object.freeze({ vertices: 1152, indices: 468
  * The bank owns its geometries; callers may batch instances and dispose the bank.
  */
 export function createCoralVariants(seed = 42) {
-  const forms = [
-    { form: 'staghorn', splits: [2,2,2], lengths: [.57,.43,.32,.23], spread: .85, lift: .85, persistence: .8, taper: .48 },
-    { form: 'finger', splits: [3,1,1], lengths: [.39,.48,.43,.34], spread: .48, lift: 1.7, persistence: .12, taper: .25 },
-    { form: 'corymbose', splits: [2,2,1], lengths: [.42,.4,.32,.2], spread: 1.5, lift: .45, persistence: .7, taper: .58 },
-    { form: 'antler', splits: [2,1,2], lengths: [.59,.4,.33,.23], spread: .62, lift: 1.2, persistence: .9, lean: .42, taper: .38 },
-    { form: 'round-fan', splits: [2,2,2], lengths: [.44,.43,.34,.25], spread: .9, lift: .95, persistence: .85, taper: .5 },
-    { form: 'vase-fan', splits: [2,2,1], lengths: [.43,.43,.36,.25], spread: 1.1, lift: 1.35, persistence: 1.25, taper: .58 },
-    { form: 'feather-fan', feather: true, taper: .4 },
-    { form: 'swept-fan', splits: [2,1,2], lengths: [.48,.42,.33,.25], spread: .7, lift: 1.05, persistence: .85, lean: .65, taper: .52 },
-  ];
-  return forms.map((form, index) => {
-    const fan = index >= 4, rng = random((seed | 0) + index * 104729), parts = [];
-    function tube(start, direction, length, radius, terminal) {
-      const end = start.clone().addScaledVector(direction, length);
-      const middle = start.clone().lerp(end, .5);
-      middle.x += (rng() - .5) * length * .18;
-      middle.z += (rng() - .5) * length * (fan ? .035 : .3);
-      const curve = new THREE.QuadraticBezierCurve3(start, middle, end);
-      const geometry = new THREE.TubeGeometry(curve, 5, radius, 7, false);
-      const positions = geometry.attributes.position, colors = [];
-      for (let i = 0; i < positions.count; i++) {
-        const t = Math.floor(i / 8) / 5, axis = curve.getPointAt(t), taper = 1 - t * form.taper;
-        positions.setXYZ(i,
-          axis.x + (positions.getX(i) - axis.x) * taper,
-          axis.y + (positions.getY(i) - axis.y) * taper,
-          axis.z + (positions.getZ(i) - axis.z) * taper);
-        const shade = .5 + .5 * Math.min(1, Math.max(0, positions.getY(i)) / 1.5);
-        colors.push(shade, shade, shade);
-      }
-      geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-      geometry.computeVertexNormals(); parts.push(geometry);
-      if (terminal) {
-        const tip = new THREE.SphereGeometry(radius * (1 - form.taper) * 1.1, 8, 5);
-        tip.translate(end.x, end.y, end.z);
-        tip.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(tip.attributes.position.count * 3).fill(1), 3));
-        parts.push(tip);
-      }
-      return end;
-    }
-    function branch(start, direction, level, radius) {
-      const count = form.splits[level] || 0;
-      const end = tube(start, direction, form.lengths[level] * (.93 + rng() * .14), radius, !count);
-      for (let child = 0; child < count; child++) {
-        const sign = count === 1 ? (level % 2 ? .3 : -.3) : child * 2 / (count - 1) - 1;
-        const angle = child * TAU / count + level * .7;
-        const next = new THREE.Vector3(
-          direction.x * form.persistence + sign * form.spread + (form.lean || 0) + (rng() - .5) * .2,
-          form.lift + rng() * .25,
-          fan ? direction.z * .2 : direction.z * .5 + Math.sin(angle) * .65 + (rng() - .5) * .35,
-        ).normalize();
-        branch(end, next, level + 1, radius * (form.form === 'finger' ? .8 : .68));
-      }
-    }
-    if (form.feather) {
-      let start = new THREE.Vector3();
-      for (let level = 0; level < 4; level++) {
-        const end = tube(start, new THREE.Vector3(.08,1,0).normalize(), .31 + rng() * .035, .06 * .77 ** level, level === 3);
-        for (const sign of [-1,1]) {
-          tube(end, new THREE.Vector3(sign, .45 + level * .12, (rng() - .5) * .04).normalize(),
-            (.52 - level * .09) * (.93 + rng() * .14), .027 * .83 ** level, true);
-        }
-        start = end;
-      }
-    } else {
-      branch(new THREE.Vector3(), new THREE.Vector3(0,1,0), 0, .075);
-    }
-    const geometry = mergeGeometries(parts);
-    for (const part of parts) part.dispose();
-    geometry.computeBoundingBox();
-    geometry.translate(0, -geometry.boundingBox.min.y, 0);
-    let radius = 0;
-    const positions = geometry.attributes.position;
-    for (let i = 0; i < positions.count; i++) radius = Math.max(radius, Math.hypot(positions.getX(i), positions.getZ(i)));
-    // Keep every seed inside the same clearance envelope, including swept fans.
-    geometry.scale(Math.min(1, CORAL_VARIANT_BUDGET.radius / radius),
-      Math.min(1, CORAL_VARIANT_BUDGET.height / geometry.boundingBox.max.y),
-      Math.min(1, CORAL_VARIANT_BUDGET.radius / radius));
-    geometry.computeBoundingBox(); geometry.computeBoundingSphere();
-    return { name: `${fan ? 'fan' : 'coral'}${index % 4}`, geometry, fan };
-  });
+  return Array.from({length:8},(_,i)=>({name:`${i<4?'coral':'fan'}${i%4}`,geometry:reefGeometry((seed|0)+i*104729,i),fan:i>=4}));
 }
 
 export function stalactiteGeometry(seed = 1) {
-  const geometry = new THREE.CylinderGeometry(.035, .7, 1, 20, 12);
-  geometry.translate(0, .5, 0);
-  const positions = geometry.attributes.position;
-  for (let i = 0; i < positions.count; i++) {
-    const x = positions.getX(i), y = positions.getY(i), z = positions.getZ(i);
-    const ripple = 1 + Math.sin(y * 55 + Math.atan2(z, x) * 5) * .09 + (noise(y * 8 + seed, x * 5 + z * 3) - .5) * .17;
-    positions.setXYZ(i, x * ripple + Math.sin(y * 2) * .05, y, z * ripple);
-  }
-  geometry.computeVertexNormals();
-  return geometry;
+  return caveFormationGeometry(seed);
 }
 
 export function mountainGeometry() {
-  const segments = 320, rings = 10, positions = [], indices = [], colors = [];
+  const segments = 384, rings = 80, positions = [], indices = [], colors = [];
   for (let j = 0; j <= rings; j++) for (let i = 0; i <= segments; i++) {
     const a = i / segments * TAU, t = j / rings, r = 500 + t * 320;
     const ridge = Math.pow(Math.sin(t * Math.PI), .9);
     const n = noise(Math.cos(a) * 5 + 13, Math.sin(a) * 5 + 8);
     const detail = noise(Math.cos(a) * 16 + t * 3, Math.sin(a) * 16 + t * 4);
-    const y = 22 + ridge * (65 + n * 118 + detail * 30) - t * 26;
+    const X=Math.cos(a)*r,Z=Math.sin(a)*r;
+    const ravine=Math.pow(1-Math.abs(fbm(X*.012,Z*.012,4)*2-1),3);
+    const scree=(reliefHeight(X,Z)-.5)*15+Math.sin(r*.21+n*7)*1.3;
+    const u=X*.79+Z*.61,v=Z*.79-X*.61;
+    const fault=triangle(u/39+v*.003+n*.22);
+    const gully=1-smooth(.025,.3,fault);
+    const crossJoint=1-smooth(.03,.2,triangle(v/57-u*.004+fault*.13));
+    const bed=triangle((r+n*11)/14);
+    const ledge=smooth(.12,.7,bed);
+    const cut=(gully*13+crossJoint*7+ledge*4)*smooth(.03,.25,t)*(1-smooth(.78,.98,t));
+    const y = 22 + ridge * (48 + n * 118 + detail * 30+ravine*45+scree-cut) - t * 26;
     positions.push(Math.cos(a) * r, y, Math.sin(a) * r);
     const color = new THREE.Color('#61796e').lerp(new THREE.Color('#89918a'), Math.max(0, y - 100) / 180);
     colors.push(color.r, color.g, color.b);

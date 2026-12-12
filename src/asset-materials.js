@@ -18,7 +18,7 @@ export function createAssetMaterials(time) {
     const map=new THREE.DataTexture(new Uint8Array([...rgb,255]),1,1);
     map.wrapS=map.wrapT=THREE.RepeatWrapping;map.needsUpdate=true;return map;
   }
-  for(const name of['silt','limestone','marble','bronze','timber','alloy']){
+  for(const name of['silt','limestone','marble','bronze','timber','alloy','ice']){
     maps[name]={color:{value:placeholder([255,255,255])},detail:{value:placeholder([128,204,255])}};
     for(const channel of['color','detail']){
       const file=`${name}-${channel}.${channel==='color'?'jpg':'png'}`;
@@ -32,6 +32,17 @@ export function createAssetMaterials(time) {
     }
   }
   const ready=Promise.all(loads);
+  const corallites=new Uint8Array(256*256*4);
+  for(let y=0;y<256;y++)for(let x=0;x<256;x++){
+    const row=Math.floor(y/32),u=((x+(row%2)*16)%32)/32-.5,v=(y%32)/32-.5,d=Math.hypot(u,v);
+    const ridges=Math.cos(Math.atan2(v,u)*12)*.025;
+    const h=.55+.35*Math.exp(-(((d-.29)*12)**2))-.35*Math.exp(-d*d*65)+ridges;
+    const i=(y*256+x)*4;
+    corallites[i]=corallites[i+1]=corallites[i+2]=Math.max(0,Math.min(255,h*255));corallites[i+3]=255;
+  }
+  const polypMap=new THREE.DataTexture(corallites,256,256);polypMap.wrapS=polypMap.wrapT=THREE.RepeatWrapping;
+  polypMap.generateMipmaps=true;polypMap.minFilter=THREE.LinearMipmapLinearFilter;polypMap.magFilter=THREE.LinearFilter;polypMap.needsUpdate=true;
+  maps.coral={color:{value:polypMap},detail:{value:polypMap}};
   const canvas = document.createElement('canvas'); canvas.width = canvas.height = 512;
   const ctx = canvas.getContext('2d'), data = ctx.createImageData(512, 512), rng = random(9912);
   function tileNoise(x, y, scale, seed = 0) {
@@ -117,7 +128,7 @@ export function createAssetMaterials(time) {
     const terrain=finish==='terrain',image=finish?maps[terrain?'silt':finish]:null;
     material.extensions = { derivatives: true };
     material.userData.finish=finish;
-    material.customProgramCacheKey=()=>`stillwater-surface-v4-${finish||'procedural'}`;
+    material.customProgramCacheKey=()=>`stillwater-surface-v5-${finish||'procedural'}`;
     material.onBeforeCompile = shader => {
       shader.uniforms.uSurface = { value: surface };
       shader.uniforms.uOrganicBump = { value: microBump };
@@ -157,7 +168,7 @@ export function createAssetMaterials(time) {
           vec3 finishColor=triplanarSample(uFinishColor,finishPoint);
           vec3 finishDetail=triplanarSample(uFinishDetail,finishPoint);
           ${terrain?`
-            float cliff=smoothstep(.22,.7,1.-abs(normalize(vOrganicNormal).y)+organicGrain.g*.16);
+            float cliff=smoothstep(.15,.55,1.-abs(normalize(vOrganicNormal).y)+organicGrain.g*.1);
             finishColor=mix(finishColor,triplanarSample(uCliffColor,vOrganicWorld*.32+(organicMacro-.5)*.32),cliff);
             finishDetail=mix(finishDetail,triplanarSample(uCliffDetail,vOrganicWorld*.32+(organicMacro-.5)*.32),cliff);
             float grass=smoothstep(-.4,2.,vOrganicWorld.y)*(1.-cliff);
@@ -165,11 +176,23 @@ export function createAssetMaterials(time) {
             finishDetail=mix(finishDetail,vec3(.5,.9,0.),grass);
           `:''}
           ${finish==='limestone'||terrain?`
-            float bed=vOrganicWorld.y*.43+organicMacro.g*4.+organicGrain.g*.35;
-            float footprint=max(fwidth(bed),.005);
-            float joint=1.-smoothstep(.025,.025+footprint*1.5,abs(fract(bed)-.5));
+            float rockWarp=sin(vOrganicWorld.x*.037+vOrganicWorld.z*.051)*.85
+              +sin(vOrganicWorld.z*.083-vOrganicWorld.y*.025)*.38;
+            float rockU=vOrganicWorld.x*.81+vOrganicWorld.z*.59;
+            float rockV=vOrganicWorld.z*.81-vOrganicWorld.x*.59;
+            float bed=(vOrganicWorld.y+rockU*.085-rockV*.045+rockWarp)/8.5;
+            float footprint=max(fwidth(bed),.003);
+            float joint=(1.-smoothstep(.025,.025+footprint*1.5,abs(fract(bed)-.5)))
+              *(1.-smoothstep(.16,.5,footprint));
+            float fault=rockU/17.+vOrganicWorld.y*.018+rockWarp*.12;
+            float faultWidth=max(fwidth(fault),.003);
+            float faultEdge=min(fract(fault),1.-fract(fault));
+            float fracture=(1.-smoothstep(.018,.018+faultWidth*1.5,faultEdge))
+              *(1.-smoothstep(.12,.4,faultWidth));
             float wall=1.-pow(abs(normalize(vOrganicNormal).y),3.);
-            finishColor*=1.-joint*wall*.16*${terrain?'cliff':'1.'};
+            float rockFinish=wall*${terrain?'cliff':'1.'};
+            finishColor*=1.-(joint*.11+fracture*.08)*rockFinish;
+            finishDetail.g=mix(finishDetail.g,max(finishDetail.g,.84),rockFinish*.35);
             float encrust=smoothstep(.57,.76,organicMacro.g+organicGrain.g*.15)*smoothstep(-.2,.7,vOrganicNormal.y)*(1.-smoothstep(-.5,1.,vOrganicWorld.y));
             finishColor=mix(finishColor,finishColor*vec3(.76,.88,.68),encrust*.3);
           `:''}
@@ -197,7 +220,7 @@ export function createAssetMaterials(time) {
         ${finish==='bronze'?'metalnessFactor*=1.-patina*.85;':''}
       `).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         float detailFootprint=max(length(dFdx(vOrganicWorld)),length(dFdy(vOrganicWorld)))*${image?'uFinishScale':'1.'};
-        float detailFade=1.-smoothstep(.008,.065,detailFootprint);
+        float detailFade=1.-smoothstep(.025,.16,detailFootprint);
         float organicHeight = ${image?'(finishDetail.r*3.+organicGrain.r*.08)':'(organicGrain.r + organicGrain.b * .27)'} * uOrganicBump * detailFade;
         vec3 organicDx = dFdx(-vViewPosition), organicDy = dFdy(-vViewPosition);
         vec3 organicR1 = cross(organicDy, normal), organicR2 = cross(normal, organicDx);
@@ -277,7 +300,8 @@ export function createAssetMaterials(time) {
     kelp: plant('#d9dfb6', {roughness:.48}, true),
     kelpStem: animateKelp(new THREE.MeshStandardMaterial({ color: '#859450', roughness: .65 }), time, kelpDiver),
     grass: plant('#c1d5b6'),
-    coral: organic('#ffffff', { vertexColors: true, roughness: .86 }),
+    coral: textured('coral','#ffffff', { vertexColors: true, roughness: .86, textureScale:7,microBump:.065 }),
+    ice: textured('ice','#dff7ff',{roughness:.22,metalness:.05,textureScale:.7,microBump:.028}),
     sponge: organic('#ffffff', { vertexColors: true, roughness: .93, microBump: .025 }),
     metal: textured('alloy','#9ba9a5',{metalness:.6,roughness:.65,textureScale:1.2,microBump:.008}),
     brass: textured('bronze','#f1d8a4',{metalness:.68,roughness:.6,textureScale:1.8,microBump:.012}),

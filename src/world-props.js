@@ -9,6 +9,7 @@ import { createPartModel, createRestoredMechanism } from './treasure-models.js';
 import { createSealedGate, createValeModel, createHeartModel, createDiverEcho, createDrainPlug, createForbiddenLever, createResetConsole } from './mystery-models.js';
 import { CONSEQUENCE, CYCLE } from './cycle.js';
 import { createWildlifeSchool } from './wildlife-motion.js';
+import { iceFormationGeometry } from './natural-geometry.js';
 
 const UP = new THREE.Vector3(0,1,0), TAU = Math.PI*2;
 
@@ -18,7 +19,7 @@ export function createWorldProps(scene, m) {
   const reserved=(x,z,r=3)=>treasure.some(p=>Math.hypot(x-p.position[0],z-p.position[2])<r);
   const rng = random(7134), temp = new THREE.Object3D();
   const limestone = m.textured('limestone','#f0e2c6',{textureScale:.4,microBump:.04}), marble = m.textured('marble','#efe9d8',{textureScale:.22,microBump:.01}), basalt = m.textured('limestone','#61675e',{textureScale:.6,microBump:.045});
-  const ice = m.organic('#acd6df', { metalness: .12, roughness: .28 });
+  const ice = m.ice;
   const rust = m.organic('#997b4e', { metalness: .45, roughness: .83 });
   const glow = new THREE.MeshStandardMaterial({ color: '#b8cc6f', emissive: '#94bd43', emissiveIntensity: 1.4 });
   const blue = new THREE.MeshStandardMaterial({ color: '#83b9cc', emissive: '#417e9f', emissiveIntensity: .65 });
@@ -74,12 +75,6 @@ export function createWorldProps(scene, m) {
   }
   const signY=eyeProfile(AZURE_EYE.center[0]+9,AZURE_EYE.center[2]+16).top;
   sign(eye,'AZURE EYE\nARCH AT 11 m',[9,signY+1.8,16]);
-  for(let i=0;i<40;i++){
-    const angle=rng()*TAU,y=-4-rng()*21,x=Math.cos(angle)*10.8,z=Math.sin(angle)*10;
-    if(x>6&&y>-16&&y<-5)continue;
-    add(eye,spongeGeometry(i%2===0,17),m.sponge,[x,y,z],[.45,.7,.45],[0,angle,0]);
-  }
-
   const [stoneX,stoneZ]=LANDMARKS.stone,stone=area([stoneX,0,stoneZ],60),standing=standingStoneLayout(),dressedRock=rubble.clone();
   dressedRock.computeBoundingBox();
   const rockSize=dressedRock.boundingBox.getSize(new THREE.Vector3()),rockCenter=dressedRock.boundingBox.getCenter(new THREE.Vector3());
@@ -214,12 +209,21 @@ export function createWorldProps(scene, m) {
   }
   sign(vents,'DANGER / HOT VENTS\nHEAT SUIT ADVISED',[0,18,10],'#edb078');
   const [frostX,frostZ]=LANDMARKS.frozen,frost=area([frostX,floorHeight(frostX,frostZ),frostZ],52);
+  const iceClusters=Array.from({length:4},(_,i)=>iceFormationGeometry(900+i)),iceNeedle=iceFormationGeometry(902,false);
   for(let i=0;i<65;i++){
     const a=rng()*TAU,r=rng()*29,h=3+rng()*14,x=Math.cos(a)*r,z=Math.sin(a)*r;
     if(reserved(x+frostX,z+frostZ))continue;
-    add(frost,new THREE.CylinderGeometry(.15,1,h,6,6),ice,[x,h/2,z],[1,1,1],[rng()*.4,a,rng()*.4]);
-    if(i%4===0)add(frost,new THREE.ConeGeometry(1,h,6),ice,[x,h/2,z],[1,1,1],[0,0,0],true);
+    const ground=floorHeight(frostX+x,frostZ+z)-frost.root.position.y;
+    add(frost,iceClusters[i%4],ice,[x,ground-.1,z],[2+rng()*2,h,2+rng()*2],[0,a,0]);
+    add(frost,iceNeedle,ice,[x,ground-.1,z],[3,h,3],[0,a,0],true);
   }
+  for(const x of[-23,23]){
+    const z=-19,ground=floorHeight(frostX+x,frostZ+z)-frost.root.position.y;
+    for(const side of[-1,1])add(frost,rubble,ice,[x+side*3,ground+5,z],[2.5,7,3]);
+    add(frost,rubble,ice,[x,ground+11,z],[6,2.5,4]);
+    for(let i=0;i<9;i++)add(frost,iceClusters[i%4],ice,[x+(rng()-.5)*8,ground+10,z+(rng()-.5)*4],[.7,2+rng()*4,.7],[Math.PI,0,0]);
+  }
+  for(const g of iceClusters)g.dispose();
   sign(frost,'FROSTMERE BASIN\nCOLD LINER ADVISED',[0,23,12],'#b3e8ec');
   const [worksX,worksZ]=LANDMARKS.radiation,works=area([worksX,floorHeight(worksX,worksZ),worksZ],52);
   box(works,[0,1,0],[42,1.2,34],rust);
@@ -304,6 +308,9 @@ export function createWorldProps(scene, m) {
   chamber.high.children.at(-1).scale.setScalar(.4);
   add(chamber,new THREE.TorusGeometry(.8,.09,12,48),m.brass,[4,3,-4],[1,1,1],[0,Math.PI/2,0]);
   const anchor=new THREE.Mesh(new THREE.SphereGeometry(.55,32,24),new THREE.MeshBasicMaterial({color:'#000000'}));anchor.position.set(4,3,-4);chamber.high.add(anchor);
+  box(chamber,[5,-3,0],[.5,1.3,1.8],m.metal);
+  add(chamber,new THREE.TorusGeometry(.45,.08,8,24),m.brass,[5.3,-2.5,0],[1,1,1],[0,Math.PI/2,0]);
+  sign(chamber,'CATHEDRAL\nLAUNCH CLEARANCE',[5,-1.2,0],'#b0e6df',Math.PI/2);chamber.high.children.at(-1).scale.setScalar(.32);
   const chamberLight=new THREE.PointLight('#6bd7e8',0,24,1.5);chamberLight.position.set(0,1,0);chamber.high.add(chamberLight);
   const consequenceProps=new THREE.Group();scene.add(consequenceProps);
   if(CYCLE){
@@ -311,7 +318,7 @@ export function createWorldProps(scene, m) {
       const guide=createDiverEcho(m);guide.position.set(...MAZE.point(62));guide.scale.setScalar(.6);consequenceProps.add(guide);
     }else if(CONSEQUENCE.ending==='rewind'){
       const relic=createRestoredMechanism(m);relic.position.set(3,3,144);consequenceProps.add(relic);
-    }else if(['drain','rupture','reset','singularity'].includes(CONSEQUENCE.ending)){
+    }else if(['drain','rupture','reset','singularity','starship'].includes(CONSEQUENCE.ending)){
       const x=24,z=153,y=floorHeight(x,z)+1;
       if(CONSEQUENCE.ending==='drain'){
         const washedUp=createDrainPlug(m);washedUp.scale.setScalar(.4);washedUp.position.set(x,y,z);washedUp.rotation.z=.25;consequenceProps.add(washedUp);
@@ -320,6 +327,13 @@ export function createWorldProps(scene, m) {
       }else if(CONSEQUENCE.ending==='reset'){
         const remembered=area([x,y,z],8),console=createResetConsole(m);remembered.high.add(console);
         sign(remembered,'I REMEMBER YOU',[0,1.25,0]);remembered.high.children.at(-1).scale.setScalar(.35);
+      }else if(CONSEQUENCE.ending==='starship'){
+        const petal=area([x,y,z],8);
+        const crust=new THREE.Mesh(rubble,limestone);crust.scale.set(1.5,.22,.85);crust.rotation.z=.15;petal.high.add(crust);
+        const lining=new THREE.Mesh(new THREE.BoxGeometry(3,.1,1.2),m.metal);lining.position.set(0,.45,0);lining.rotation.z=.15;petal.high.add(lining);
+        const chart=new THREE.BufferGeometry().setFromPoints(Array.from({length:14},(_,i)=>new THREE.Vector3(Math.sin(i*12.7)*1.25,.65+Math.sin(i*12.7)*.18,Math.cos(i*4.9)*.45)));
+        petal.high.add(new THREE.Points(chart,new THREE.PointsMaterial({color:'#b8eeeb',size:.07})));
+        sign(petal,'CATHEDRAL / SHED NOZZLE PETAL\nUNKNOWN STAR CHART',[0,1.8,0]);petal.high.children.at(-1).scale.setScalar(.4);
       }else{
         const lens=new THREE.Mesh(new THREE.SphereGeometry(.55,32,24),new THREE.MeshBasicMaterial({color:'#000000'}));lens.position.set(x,y+1,z);consequenceProps.add(lens);
         for(let i=0;i<12;i++){

@@ -2,7 +2,7 @@ import './style.css';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { createScene } from './scene.js';
-import { REGIONS, EQUIPMENT, SHOP_EQUIPMENT, DIVING_SUITS, AZURE_EYE, PLANE, CAVES, MAZES, clamp, floorHeight, walkingFloor, regionAt, canEnter, makeRelics, purchase, swimStep, lightAt, nearEye, equipmentReady, depthSuit, oxygenTank, oxygenUse } from './world-data.js';
+import { REGIONS, REEF_GARDENS, EQUIPMENT, SHOP_EQUIPMENT, DIVING_SUITS, AZURE_EYE, PLANE, CAVES, MAZES, caveAt, clamp, floorHeight, walkingFloor, regionAt, canEnter, makeRelics, purchase, swimStep, lightAt, nearEye, equipmentReady, depthSuit, oxygenTank, oxygenUse } from './world-data.js';
 import { ITEMS, CHESTS, HOTSPOTS, DISCOVERIES, MISSIONS, discoverEvidence, newExpeditionState, updateMissions, missionPoints, openChest, useItem, collectPart, completeMechanisms, migrateFragments, hazardDamage, closestInteractable, interactionReachable, magneticReading } from './expedition.js';
 import { missionPanel, inventoryPanel } from './expedition-ui.js';
 import { MECHANISMS } from './relic-data.js';
@@ -44,6 +44,7 @@ const {camera,renderer}=graphics;
 for(const id of state.collected)graphics.removeRelic(id);
 const orbit=new OrbitControls(camera,renderer.domElement);orbit.enableDamping=true;orbit.dampingFactor=.045;orbit.minDistance=18;orbit.maxDistance=330;orbit.maxPolarAngle=Math.PI*.48;orbit.target.set(0,-5,0);orbit.enabled=false;
 let mode='intro', selected=0, preview=null, paused=false, modalType=null, oxygen=100, health=100, lamp=false, hour=9.0, cycle=true, murk=.15, nearest=null, nearestObject=null, interactionTarget=null, toastTimer, last=performance.now(), elapsed=0, velocityY=0;
+let wildlifeWarning=null;
 const keys=new Set(), quaternion=new THREE.Euler(0,0,0,'YXZ');
 const compassDirection=new THREE.Vector3();
 let heading=0,magnet=null;
@@ -66,7 +67,7 @@ document.addEventListener('pointerlockchange',()=>{if(!document.pointerLockEleme
 function enterWater(){
   mode='play';preview=null;orbit.enabled=false;selected=0;
   document.body.className='playing';$('hud').hidden=false;$('overview-controls').hidden=true;
-  position.set(0,4.3,132);yaw=0;pitch=-.12;oxygen=100;health=100;velocityY=0;
+  position.set(0,4.3,132);yaw=0;pitch=-.12;oxygen=100;health=100;velocityY=0;wildlifeWarning=null;
   camera.position.copy(position);requestControl();updateHUD();
   toast(touch?'Drag to look. Use the on-screen arrows to swim.':'Walk off the dock. WASD to swim, Space / C to change depth. Recover artifacts and complete bronze instruments to fund equipment.');
 }
@@ -93,7 +94,7 @@ function overview(index=null){
   orbit.update();
 }
 function returnCamp(){
-  position.set(0,4.3,132);oxygen=100;health=100;velocityY=0;yaw=0;pitch=-.12;preview=null;camera.position.copy(position);
+  position.set(0,4.3,132);oxygen=100;health=100;velocityY=0;yaw=0;pitch=-.12;preview=null;wildlifeWarning=null;camera.position.copy(position);
   toast('Back at the field station. Air refilled. Press B to upgrade your equipment.');
 }
 function updateCards(){
@@ -103,7 +104,8 @@ function updateCards(){
 function updateHUD(){
   region=regionAt(...position.toArray());
   const atEye=nearEye(position.x,position.z);
-  $('region-name').textContent=atEye?'Azure Eye':position.y>0?'Stillwater Field Station':region.name;
+  const cave=caveAt(...position.toArray());
+  $('region-name').textContent=atEye?'Azure Eye':position.y>0?'Stillwater Field Station':cave?.cliff?cave.name:region.name;
   $('region-description').textContent=atEye?'An open limestone shaft. An arch to the lake, eleven meters below.':position.y>0?'A quiet shore. A lake full of possibilities.':region.description;
   $('depth').textContent=Math.max(0,-position.y).toFixed(1);
   $('oxygen').innerHTML=`${Math.ceil(oxygen)}<span>%</span>`;$('oxygen-bar').style.width=`${oxygen}%`;$('oxygen-bar').style.background=oxygen<25?'#edab82':'#e4e9a1';
@@ -119,8 +121,9 @@ function updateHUD(){
   $('health').textContent=Math.ceil(health);$('mission-points').textContent=missionPoints(state);
   $('rebirth-count').textContent=state.profile.rebirths;
   const exposed=region.hazard&&!state.owned.includes(region.hazard);
-  $('hazard-status').textContent=region.hazard?`${region.hazard.toUpperCase()} / ${exposed?'UNPROTECTED - HEALTH DRAINING':'PROTECTED'}`:depthLimited?`DEPTH LIMIT / ${suit.maxDepth} M - UPGRADE SUIT (B)`:'ENVIRONMENT STABLE';
-  $('hazard-status').classList.toggle('danger',!!exposed||depthLimited);
+  const hazard=region.hazard?`${region.hazard.toUpperCase()} / ${exposed?'UNPROTECTED - HEALTH DRAINING':'PROTECTED'}`:depthLimited?`DEPTH LIMIT / ${suit.maxDepth} M - UPGRADE SUIT (B)`:'ENVIRONMENT STABLE';
+  $('hazard-status').textContent=wildlifeWarning?`${hazard} / ${wildlifeWarning}`:hazard;
+  $('hazard-status').classList.toggle('danger',!!exposed||depthLimited||!!wildlifeWarning);
   updateMagnet();
 }
 function updateNavigation(){
@@ -271,6 +274,7 @@ function renderPanel(type){
     content.innerHTML=`<h2 id="panel-title">Notes from below.</h2><p class="lead">${state.collected.length} / ${relicData.length} relics catalogued &middot; ${state.visited.length} / ${REGIONS.length} regions surveyed${state.complete?' &middot; Archive discovered':''}. Missions (N) unlock Vale's narrative recordings.</p>
       ${REGIONS.map(r=>`<article class="journal-entry"><div class="eyebrow">${r.number} / ${r.depth} / ${state.visited.includes(r.id)?'SURVEYED':'UNDISCOVERED'}</div><h3>${r.name}</h3><p>${state.visited.includes(r.id)?r.description:'The field journal has no observations from this region yet.'} ${r.gear?'Requires '+EQUIPMENT.find(g=>g.id===r.gear).name.toLowerCase()+', plus a suit rated for your actual depth.':'No special equipment needed.'} Relics: ${state.collected.filter(id=>id.startsWith(r.id+'-')).length} / ${relicData.filter(v=>v.region===r.id).length}.</p>${relicData.filter(v=>v.region===r.id&&state.collected.includes(v.id)).map(v=>`<p><strong>${v.name}</strong> &mdash; ${v.description}</p>`).join('')}</article>`).join('')}
       <article class="journal-entry"><div class="eyebrow">LANDMARK / GOZO INSPIRATION</div><h3>Azure Eye</h3><p>A limestone sinkhole on the western shore, inspired by the Blue Hole at Dwejra, Gozo. Walk down its southern entry steps, descend the open shaft and swim east through the arch at 11 m. The floor is about 28 m down. An original adaptation, not a scale reconstruction. Find its preview on the lake map.</p></article>
+      <article class="journal-entry"><div class="eyebrow">DESCENDING CAVE SYSTEMS / TERRITORIAL WILDLIFE</div><h3>Small residents at the mouth. Something larger below.</h3><p>Follow the cyan C markers on the map. Reef growth, white-blue ice, hot-vent life and chemical remains distinguish the habitats. Smaller critters inhabit the early chambers; linked passages descend to one large resident in each final chamber. Luminous growth, ice or leaking remains illuminate the destination, not the whole route. Bring a lamp, ample air and a suit rated for the deepest chamber, not just its entrance. Cold, heat and radiation protection still apply. Morays gape before biting, crabs can be passed above their claws, and octopuses release ink. Back out during a warning: residents stay near their dens. Suit liners stop environmental exposure, not wildlife bites.</p></article>
       <article class="journal-entry"><div class="eyebrow">AIRCRAFT / SURVEY RECORD</div><h3>The Wayfarer</h3><p>A twin-engine survey aircraft lies east of the buoy line, near 118 E / 45 S on the chart. Its open fuselage contains a navigation console and locked pilot case. Find all ten course-computer parts around the wreck; they assemble automatically. Use the computer on its console. The map includes a preview.</p></article>
       <article class="journal-entry"><div class="eyebrow">PERMANENT RELIC CATALOGUE / ${state.profile.relics.length} FINDS FROM PREVIOUS EXPEDITIONS</div>${relicData.filter(r=>state.profile.relics.includes(r.id)).map(r=>`<h3>${r.name}</h3><p>${r.description}</p>`).join('')||'<p>Complete an expedition to preserve its discoveries here.</p>'}</article>
       <article class="journal-entry"><div class="eyebrow">FIELD GUIDE</div><p>Follow the bronze fragments away from the dock. E recovers named artifacts, instrument parts and chest contents, or examines a mechanism. Every ten-part set automatically restores an instrument and awards credits once; inspect progress in Objects (I), and see restored models on the station porch bench. I also offers Use X on Y; N opens missions and the narrative. Health drains in hot, freezing or radioactive water without matching protection. R triggers a rescue without losing discoveries.</p></article>
@@ -279,8 +283,10 @@ function renderPanel(type){
     const entrance=CAVES.find(c=>c.id==='maze').entrance;
     content.innerHTML=`<h2 id="panel-title">An entire world, connected.</h2><p class="lead">A larger drowned valley. Thirteen regions, two mazes, flowing cave tunnels and one continuous lake.</p>
       <div class="map-coordinates"><strong id="map-player-position">YOUR POSITION / X ${position.x.toFixed(1)} / Z ${position.z.toFixed(1)}</strong><span id="map-cursor">Point or tap the chart to inspect X / Z.</span></div>
-      <div class="map-wrap"><canvas id="lake-map" width="1000" height="675" aria-label="Lake chart with an X/Z coordinate grid, thirteen regions, the Underlake approach to the labyrinth and your location" aria-describedby="map-coordinate-guide map-entrance-guide"></canvas><div id="map-probe" hidden aria-hidden="true"></div></div>
+      <div class="map-wrap"><canvas id="lake-map" width="1000" height="675" aria-label="Lake chart with an X/Z coordinate grid, thirteen regions, four coral gardens, ${CAVES.filter(c=>c.cliff).length} cliff cave systems, the Underlake approach to the labyrinth and your location" aria-describedby="map-coordinate-guide map-reef-guide map-cave-guide map-entrance-guide"></canvas><div id="map-probe" hidden aria-hidden="true"></div></div>
       <div class="map-caption" id="map-coordinate-guide"><span>N &#8593; / X + EAST / Z + SOUTH / METERS</span><span>&#9679; YOU &middot; &#9651; CAVE ENTRANCE</span></div>
+      <aside class="map-entrance-guide" id="map-reef-guide"><span class="eyebrow">CORAL GARDENS / PINK R1-R4 MARKERS</span>${REEF_GARDENS.map((r,i)=>`<p><strong>R${i+1} / ${r.name} / X ${r.center[0]} / Z ${r.center[1]} / FLOOR ~${Math.round(-floorHeight(...r.center))} M</strong></p>`).join('')}<p>From the dock, swim north (decreasing Z) and west to R1. Look below the canopy for plate and brain corals. Branching corals and lace fans also grow sideways from steep drops and the Azure Eye shaft; its eastern arch remains open. Depths are approximate garden-center floors, not equipment guarantees: check your suit rating and air.</p></aside>
+      <aside class="map-entrance-guide" id="map-cave-guide"><span class="eyebrow">CAVE SYSTEMS / CYAN C1-C${CAVES.filter(c=>c.cliff).length} MARKERS</span>${CAVES.filter(c=>c.cliff).map((c,i)=>`<p><strong>C${i+1} / ${c.name} / X ${c.entrance[0]} / Z ${c.entrance[2]} / ENTRANCE ${-c.entrance[1]} M${c.terminal?` / FINAL CHAMBER ${-c.terminal.center[1]} M`:''}</strong></p>`).join('')}<p>Small entrance residents give way to a large territorial resident at each system's illuminated end. Follow the descending passages; bring a lamp for the dark sections. Ice, vent growth or chemical remains light the final chamber. Cold, heat and radiation hazards remain active. Depths mark chamber centres, not the deeper floors: check your suit and air, and retreat during attack warnings.</p></aside>
       <aside class="map-entrance-guide" id="map-entrance-guide"><span class="eyebrow">DROWNED LABYRINTH / UNDERLAKE APPROACH</span><strong>X ${entrance[0].toFixed(1)} / Z ${entrance[2].toFixed(1)} / DEPTH ${(-entrance[1]).toFixed(1)} M</strong><p>Enter the Underlake through the sanctuary gate. Follow the western tunnel to this eastern maze entrance, then cross the labyrinth to the sealed sluice. Only the maze side has a crank socket. There is no outside access to the chamber. Bring an abyssal suit, a lamp and ample air; search below the passages for Vale's amber survey light.</p></aside>
       <div class="map-legend">${REGIONS.map((r,i)=>`<button data-map-region="${i}">${r.number} / ${r.short} ${canEnter(r,state.owned)?'':'&#9671;'}</button>`).join('')}<button data-map-eye>LANDMARK / Azure Eye</button><button data-map-plane>WRECK / The Wayfarer</button></div><p class="help-line">Region buttons preview terrain; they do not teleport your diver or bypass equipment or object puzzles. Close the chart to continue your expedition.</p>`;
     drawMap();
@@ -328,6 +334,16 @@ function drawMap(){
     ctx.textAlign=right?'right':'left';const labelX=p[0]+(right?-13:13),labelY=p[1]+offset;
     ctx.font='600 15px sans-serif';ctx.fillText(`${r.number}  ${r.name.toUpperCase()}`,labelX,labelY);
     ctx.font='12px sans-serif';ctx.fillStyle='#c1cfb5';ctx.fillText(r.depth+(canEnter(r,state.owned)?'':' / LOCKED'),labelX,labelY+20);
+  });
+  REEF_GARDENS.forEach((r,i)=>{
+    const [x,y]=point(...r.center);ctx.strokeStyle='#e6a8b7';ctx.fillStyle='#e6a8b7';ctx.lineWidth=2;
+    ctx.beginPath();ctx.moveTo(x,y-6);ctx.lineTo(x+6,y);ctx.lineTo(x,y+6);ctx.lineTo(x-6,y);ctx.closePath();ctx.stroke();
+    ctx.font='600 12px sans-serif';ctx.textAlign='left';ctx.fillText(`R${i+1}`,x+9,y+5);
+  });
+  CAVES.filter(c=>c.cliff).forEach((c,i)=>{
+    const [x,y]=point(c.entrance[0],c.entrance[2]);ctx.fillStyle='#8fd7e5';ctx.beginPath();
+    ctx.moveTo(x,y-7);ctx.lineTo(x-6,y+5);ctx.lineTo(x+6,y+5);ctx.closePath();ctx.fill();
+    ctx.font='600 12px sans-serif';ctx.textAlign='left';ctx.fillText(`C${i+1}`,x+10,y+4);
   });
   ctx.textAlign='left';
   const eye=point(AZURE_EYE.center[0],AZURE_EYE.center[2]);ctx.fillStyle='#84c5dd';ctx.beginPath();ctx.arc(...eye,8,0,Math.PI*2);ctx.fill();ctx.font='600 13px sans-serif';ctx.fillText('AZURE EYE',eye[0]-37,eye[1]+24);
@@ -379,8 +395,9 @@ function step(dt){
   if(nearEye(position.x,position.z)&&!state.facts.includes('azure-eye')){state.facts.push('azure-eye');finishDiscovery();}
   if(position.distanceTo(new THREE.Vector3(...PLANE.position))<22&&!state.facts.includes('plane')){state.facts.push('plane');save();toast('The Wayfarer survey plane. Rebuild its course computer from the ten scattered parts.');}
   if(position.distanceTo(graphics.features.sturgeon.position)<20&&!state.facts.includes('sturgeon')){state.facts.push('sturgeon');finishDiscovery();}
-  health=clamp(health-hazardDamage(region,state.owned,dt)+(position.y>-.5?dt*9:0),0,100);
-  if(health<=0){returnCamp();toast('Exposure triggered your safety beacon. Fit the matching protection before returning. Discoveries preserved.');}
+  const encounter=graphics.wildlife.update(dt,position.toArray());wildlifeWarning=encounter.warning;
+  health=clamp(health-hazardDamage(region,state.owned,dt)-encounter.damage+(position.y>-.5?dt*9:0),0,100);
+  if(health<=0){returnCamp();wildlifeWarning=null;toast('Your safety beacon triggered a rescue. Check habitat protection, keep wildlife at a distance and retreat during warnings. Discoveries preserved.');}
   if(position.y<-.8){
     oxygen-=oxygenUse(state.owned,-position.y,boosting,dt)*(CONSEQUENCE.hard?1.2:1);
     if(oxygen<=0){returnCamp();toast('Your safety beacon brought you back to camp. Discoveries preserved.');}
@@ -467,7 +484,7 @@ graphics.assetsReady.then(()=>{
   else if(graphics.textureStatus.failed.length)toast('Some surface textures could not load. Procedural materials remain available.');
 });
 // Read-only diagnostics support real-browser verification without changing expedition behavior.
-window.stillwater={get diagnostics(){return {mode,paused,heading,magnet,profile:structuredClone(state.profile),facts:[...state.facts],worldSeed:WORLD_SEED,cycle:CYCLE,finale:finale?{id:finale.definition.id,progress:finale.progress,replay:finale.replay,debug:finale.debug}:null,position:position.toArray(),region:region.id,oxygen,tankLiters:oxygenTank(state.owned).liters,health,credits:state.credits,owned:[...state.owned],depthRating:depthSuit(state.owned).maxDepth,collected:[...state.collected],inventory:[...state.inventory],opened:[...state.opened],parts:[...state.parts],mechanisms:[...state.mechanisms],unlocks:[...state.unlocks],missions:[...state.missions],missionPoints:missionPoints(state),sturgeon:graphics.features.sturgeon.position.toArray(),webgl:renderer.capabilities.isWebGL2?2:1,streaming:graphics.features.streaming,terrainChunks:graphics.terrain.children.length,visibleTerrainChunks:graphics.terrain.children.filter(c=>c.visible).length,hour,murk,lamp,models:graphics.modelStatus,textures:graphics.textureStatus,quality:graphics.lowQuality?'low':'high',detail:graphics.details.stats,triangles:renderer.info.render.triangles,drawCalls:renderer.info.render.calls,light:lightAt(...camera.position.toArray(),1)};}};
+window.stillwater={get diagnostics(){return {mode,paused,heading,magnet,wildlife:graphics.wildlife.members.map(b=>({id:b.id,species:b.species,cave:b.cave,role:b.role,scale:b.scale,home:[...b.home],position:[...b.position],phase:b.phase})),wildlifeWarning,profile:structuredClone(state.profile),facts:[...state.facts],worldSeed:WORLD_SEED,cycle:CYCLE,finale:finale?{id:finale.definition.id,progress:finale.progress,replay:finale.replay,debug:finale.debug}:null,position:position.toArray(),region:region.id,oxygen,tankLiters:oxygenTank(state.owned).liters,health,credits:state.credits,owned:[...state.owned],depthRating:depthSuit(state.owned).maxDepth,collected:[...state.collected],inventory:[...state.inventory],opened:[...state.opened],parts:[...state.parts],mechanisms:[...state.mechanisms],unlocks:[...state.unlocks],missions:[...state.missions],missionPoints:missionPoints(state),sturgeon:graphics.features.sturgeon.position.toArray(),webgl:renderer.capabilities.isWebGL2?2:1,streaming:graphics.features.streaming,terrainChunks:graphics.terrain.children.length,visibleTerrainChunks:graphics.terrain.children.filter(c=>c.visible).length,hour,murk,lamp,models:graphics.modelStatus,textures:graphics.textureStatus,quality:graphics.lowQuality?'low':'high',detail:graphics.details.stats,triangles:renderer.info.render.triangles,drawCalls:renderer.info.render.calls,light:lightAt(...camera.position.toArray(),1)};}};
 if(import.meta.env.DEV && new URLSearchParams(location.search).has('test')){
   window.stillwater.test={setPosition(p){position.set(...p);camera.position.copy(position);},setCredits(n){state.credits=n;},resume(){paused=false;$('pause').hidden=true;},setLook(y,p){yaw=y;pitch=p;},getRelics(){return relicData.filter(r=>!state.collected.includes(r.id));}};
 }

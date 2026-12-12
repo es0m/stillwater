@@ -2,13 +2,47 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { spongeGeometry, erodedBlockGeometry, airfoilGeometry, airfoilPoint, shellGeometry } from '../src/asset-geometry.js';
-import { caveSurface, decorationClearance } from '../src/environment-details.js';
-import { CAVES, REGIONS, density, makeRelics } from '../src/world-data.js';
+import { caveSurface, decorationClearance, wallReefSites } from '../src/environment-details.js';
+import { lSystemCoralGeometry, fractalPlateGeometry } from '../src/natural-geometry.js';
+import { CAVES, REGIONS, AZURE_EYE, nearEye, density, makeRelics } from '../src/world-data.js';
 import { buildTerrain } from '../src/terrain.js';
 import { RELIC_TYPES, PART_TYPES } from '../src/relic-data.js';
 import { createRelicModel, createPartModel, gearGeometry } from '../src/treasure-models.js';
 import { createSealedGate,createValeModel } from '../src/mystery-models.js';
 import { PUZZLE_GATES } from '../src/world-data.js';
+let terrainGeometry;
+const terrain=()=>terrainGeometry||=buildTerrain().geometry;
+
+test('wall reefs attach to steep real terrain, keep branches in water and leave the Eye arch and puzzle routes clear',()=>{
+  const relics=makeRelics(),sites=wallReefSites(terrain(),relics);
+  assert.deepEqual(sites,wallReefSites(terrain(),relics));
+  assert.ok(sites.length>400&&sites.length<=650,'wall growth covers the lake without unbounded placement');
+  const eyeSites=sites.filter(s=>nearEye(s.position[0],s.position[2],5));
+  assert.ok(eyeSites.length>60,'the accessible sinkhole has a substantial wall garden');
+  const geometries=[lSystemCoralGeometry(418),lSystemCoralGeometry(921,true),fractalPlateGeometry(216)],up=new THREE.Vector3(0,1,0);
+  let exposed=0,submerged=0;
+  for(const [i,s]of sites.entries()){
+    const root=new THREE.Vector3(...s.position),normal=new THREE.Vector3(...s.normal),eye=nearEye(root.x,root.z,5);
+    assert.ok(Math.abs(normal.y)<.59,'not floor dressing relabeled as wall growth');
+    assert.ok(decorationClearance(...s.position,relics,5,{eyeWall:eye}));
+    const front=root.clone().addScaledVector(normal,1.85*s.scale),back=root.clone().addScaledVector(normal,-1);
+    assert.ok(density(...front.toArray())<-.12&&density(...front.toArray())<density(...back.toArray()),'growth faces navigable water');
+    if(eye){
+      const [a,b]=AZURE_EYE.arch;
+      assert.ok(!(root.x>a[0]-5&&root.x<b[0]+5&&Math.abs(root.z-a[2])<6&&Math.abs(root.y-a[1])<6),'the swim-through stays bare');
+    }
+    if(i%10)continue;
+    const q=new THREE.Quaternion().setFromUnitVectors(up,normal).multiply(new THREE.Quaternion().setFromAxisAngle(up,s.spin));
+    const p=geometries[s.variant].attributes.position;
+    for(let j=0;j<p.count;j+=19){
+      if(p.getY(j)<.2)continue;
+      const v=new THREE.Vector3().fromBufferAttribute(p,j).multiplyScalar(s.scale).applyQuaternion(q).add(root).addScaledVector(normal,-.1);
+      exposed++;if(density(...v.toArray())<.2)submerged++;
+    }
+  }
+  assert.ok(submerged/exposed>.95,`${submerged}/${exposed} branch and plate samples must be outside rock`);
+  for(const g of geometries)g.dispose();
+});
 
 test('closed sluice doors occlude the whole aperture and Vale is a detailed grounded skeletal diver',()=>{
   const mat=new THREE.MeshStandardMaterial(),m={metal:mat,brass:mat,organic:()=>mat};
@@ -126,8 +160,19 @@ test('barrel sponges have a recessed throat rather than a solid flat cap', () =>
   assert.ok(lip.point.y - inner.point.y > .7);
 });
 
+test('exposed Cathedral bedding is limestone rather than grass-tinted terraces',()=>{
+  const {position,color}=terrain().attributes,cathedral=CAVES.find(c=>c.id==='cathedral');
+  let exposed=0;
+  for(let i=0;i<position.count;i++){
+    if(position.getY(i)<3||Math.hypot((position.getX(i)-cathedral.center[0])/(cathedral.radius[0]+12),(position.getZ(i)-cathedral.center[2])/(cathedral.radius[2]+12))>.7)continue;
+    assert.ok(color.getX(i)>color.getY(i)&&color.getY(i)>color.getZ(i),'sunlit rock keeps its warm mineral colour');
+    exposed++;
+  }
+  assert.ok(exposed>40,'the colour change reaches actual exposed outcrop geometry');
+});
+
 test('refined terrain has no interior open edges and normals face navigable space', () => {
-  const geometry = buildTerrain().geometry, positions = geometry.attributes.position, normals = geometry.attributes.normal;
+  const geometry = terrain(), positions = geometry.attributes.position, normals = geometry.attributes.normal;
   const indices = geometry.index.array, edges = new Map();
   for (let i = 0; i < indices.length; i += 3) for (let j = 0; j < 3; j++) {
     const a = indices[i + j], b = indices[i + (j + 1) % 3], key = Math.min(a, b) * positions.count + Math.max(a, b);

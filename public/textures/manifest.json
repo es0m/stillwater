@@ -9,30 +9,6 @@
   },
   "materials": [
     {
-      "id": "silt",
-      "file": "lakebed-silt.png",
-      "crop": [
-        0.04,
-        0.76,
-        0.2,
-        0.2
-      ],
-      "roughness": 0.94,
-      "relief": 0.2
-    },
-    {
-      "id": "limestone",
-      "file": "limestone-surface.png",
-      "crop": [
-        0.02,
-        0.02,
-        0.96,
-        0.96
-      ],
-      "roughness": 0.89,
-      "relief": 0.55
-    },
-    {
       "id": "marble",
       "file": "marble-surface.png",
       "crop": [
@@ -80,6 +56,42 @@
       ],
       "roughness": 0.64,
       "relief": 0.19
+    },
+    {
+      "id": "limestone",
+      "file": "weathered-karst.png",
+      "crop": [
+        0,
+        0,
+        1,
+        1
+      ],
+      "roughness": 0.88,
+      "relief": 0.9
+    },
+    {
+      "id": "silt",
+      "file": "living-lakebed.png",
+      "crop": [
+        0,
+        0,
+        1,
+        1
+      ],
+      "roughness": 0.94,
+      "relief": 0.7
+    },
+    {
+      "id": "ice",
+      "file": "frosted-blue-ice.png",
+      "crop": [
+        0,
+        0,
+        1,
+        1
+      ],
+      "roughness": 0.32,
+      "relief": 0.65
     }
   ]
 }

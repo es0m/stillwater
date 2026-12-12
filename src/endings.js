@@ -30,6 +30,13 @@ export const ENDINGS=[
   {id:'singularity',title:'The lake was never the whole world',action:'Release the black-hole anchor',scene:'singularity',duration:26,
     consequence:'An impossible black lens floats above a ring of pale stones near camp.',
     captions:['A black point opens beyond the sluice. The horizon turns white.','Water, trees, shore and station spiral toward the same impossible center.','Nothing remains but the dark between the stars.','A familiar morning at the field station. Were the stars always there?']},
+  {id:'starship',title:'The Cathedral was an engine',action:'Authorize Cathedral launch',scene:'starship',duration:34,
+    warning:'The Cathedral and sections of the lake will depart. This expedition will end.',
+    consequence:'A shed Cathedral nozzle petal rests beside the station. Its stone crust hides a star chart.',
+    captions:['The Cathedral. The same weathered rock, the same shaft of sunlight. Seams open beneath the stone.',
+      'The outcrop turns over into an enormous rocket engine. Sections of lake and shoreline begin to rotate upright.',
+      'A ship assembles around the Cathedral. Ignition. White water races across the lake as the vessel lifts.',
+      'The lake-shaped ship leaves for the stars. Dawn returns to the field station. One stone petal remains.']},
 ];
 export function profileFrom(data){
   const p=data?.profile||{};

@@ -24,6 +24,7 @@ export function createWater(renderer, camera, timeUniform, surfaceTexture) {
   const uniforms = {
     uTime: timeUniform, uSun: { value: 1 }, uMurk: { value: .15 },
     uEye: { value: camera.position }, uSky: { value: new THREE.Color('#a9c8bc') },
+    uHaze: { value: 0 }, uHazeColor: { value: new THREE.Color('#082b23') },
     uSurface: { value: surfaceTexture }, uScene: { value: target.texture },
     uDepth: { value: packedDepth ? depthTarget.texture : target.depthTexture }, uSize: { value: size },
     uInverseProjection: { value: camera.projectionMatrixInverse },
@@ -33,6 +34,11 @@ export function createWater(renderer, camera, timeUniform, surfaceTexture) {
   const geometry = new THREE.PlaneGeometry(980, 980, 160, 160);
   geometry.rotateX(-Math.PI / 2);
   const underwaterOptics = `
+    uniform float uHaze; uniform vec3 uHazeColor;
+    vec3 waterScatter(float blueHole){
+      vec3 ambient=mix(vec3(.008,.045,.036),vec3(.006,.036,.10),blueHole)*(.18+.82*uSun);
+      return mix(ambient,uHazeColor,step(.000001,uHaze));
+    }
     vec3 underwaterColor(vec3 background,vec3 eye,vec3 normal,float path,float blueHole){
       // Water-to-air rays have a critical angle (~48.6 degrees), unlike the top face.
       float cosWater=clamp(abs(dot(eye,normal)),0.,1.);
@@ -47,7 +53,7 @@ export function createWater(renderer, camera, timeUniform, surfaceTexture) {
       // Only the eye-to-interface segment is water; distant sky/air geometry is not.
       vec3 extinction=vec3(.18,.085,.065)+vec3(uMurk*.13);
       vec3 throughWater=exp(-path*extinction);
-      vec3 scatter=mix(vec3(.008,.045,.036),vec3(.006,.036,.10),blueHole)*(.18+.82*uSun);
+      vec3 scatter=waterScatter(blueHole);
       return mix(scatter,mix(background,scatter,reflectance),throughWater);
     }`;
   const material = new THREE.ShaderMaterial({
@@ -124,13 +130,19 @@ export function createWater(renderer, camera, timeUniform, surfaceTexture) {
         if(uEye.y<0.){
           vec4 viewFar=uInverseProjection*vec4(vUv*2.-1.,1.,1.);
           vec3 ray=normalize(mat3(uCameraWorld)*viewFar.xyz);
+          #ifdef PACKED_DEPTH
+          float depth=unpackRGBAToDepth(texture2D(uDepth,vUv));
+          #else
+          float depth=texture2D(uDepth,vUv).r;
+          #endif
+          vec4 viewHit=uInverseProjection*vec4(vUv*2.-1.,depth*2.-1.,1.);
+          float waterPath=length(viewHit.xyz/viewHit.w);
+          if(ray.y>0.)waterPath=min(waterPath,-uEye.y/ray.y);
+          // Radial extinction also covers emissive objects and oblique rays, which
+          // ordinary view-Z material fog alone cannot consistently obscure.
+          float visibility=exp(-pow(waterPath*uHaze*.8,2.));
+          gl_FragColor.rgb=mix(waterScatter(0.),gl_FragColor.rgb,visibility);
           if(ray.y>0.){
-            #ifdef PACKED_DEPTH
-            float depth=unpackRGBAToDepth(texture2D(uDepth,vUv));
-            #else
-            float depth=texture2D(uDepth,vUv).r;
-            #endif
-            vec4 viewHit=uInverseProjection*vec4(vUv*2.-1.,depth*2.-1.,1.);
             float path=-uEye.y/ray.y;
             vec3 hit=uEye+ray*path;
             bool beyondGrid=abs(hit.x)>490.||abs(hit.z+68.)>490.;
@@ -149,6 +161,8 @@ export function createWater(renderer, camera, timeUniform, surfaceTexture) {
   return {
     uniforms,
     render(scene) {
+      uniforms.uHaze.value=scene.fog?.isFogExp2?scene.fog.density:0;
+      if(scene.fog)uniforms.uHazeColor.value.copy(scene.fog.color);
       renderer.getDrawingBufferSize(size);
       if (target.width !== size.x || target.height !== size.y) target.setSize(size.x, size.y);
       if (depthTarget && (depthTarget.width !== size.x || depthTarget.height !== size.y)) depthTarget.setSize(size.x,size.y);

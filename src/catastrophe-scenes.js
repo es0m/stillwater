@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createDiverEcho, createDrainPlug, createForbiddenLever, createResetConsole } from './mystery-models.js';
+import { createCathedralStarshipScene } from './cathedral-starship-scene.js';
 
 const TAU=Math.PI*2;
 const phase=(p,a,b)=>THREE.MathUtils.smoothstep(p,a,b);
@@ -278,7 +279,7 @@ function singularityScene(m){
   return s;
 }
 export function createCatastropheScenes(m){
-  const builders={drain:drainScene,rupture:ruptureScene,reset:resetScene,singularity:singularityScene},scenes=new Map();
+  const builders={drain:drainScene,rupture:ruptureScene,reset:resetScene,singularity:singularityScene,starship:createCathedralStarshipScene},scenes=new Map();
   return {
     render(renderer,id,progress,reduced){
       if(!Object.hasOwn(builders,id))return false;
@@ -286,7 +287,7 @@ export function createCatastropheScenes(m){
       const s=scenes.get(id);
       const aspect=renderer.domElement.clientWidth/renderer.domElement.clientHeight,resized=s.camera.aspect!==aspect;
       s.camera.aspect=aspect;
-      if(!reduced||!s.reduced||resized)s.update(reduced?.52:progress,reduced);
+      if(s.stagedReduced||!reduced||!s.reduced||resized)s.update(reduced&&!s.stagedReduced?.52:progress,reduced);
       s.reduced=reduced;
       s.camera.updateProjectionMatrix();
       renderer.toneMappingExposure=1.2;renderer.render(s.scene,s.camera);return true;

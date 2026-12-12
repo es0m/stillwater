@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { density, floorHeight, noise, smooth, lerp, nearEye, eyeProfile } from './world-data.js';
+import { density, densityColumn, noise, smooth, lerp, nearEye, eyeProfile, CAVES, caveContains } from './world-data.js';
 
 // Surface nets: one averaged edge-crossing per mixed voxel, joined across shared edges.
 export function buildTerrain() {
@@ -8,14 +8,17 @@ export function buildTerrain() {
   const field = new Float32Array(nx * ny * nz);
   const at = (x, y, z) => x + nx * (y + ny * z);
   for (let z = 0; z < nz; z++) for (let x = 0; x < nx; x++) {
-    const X = ox + x * step, Z = oz + z * step, floor = floorHeight(X, Z);
-    for (let y = 0; y < ny; y++) field[at(x, y, z)] = density(X, oy + y * step, Z, floor);
+    const X = ox + x * step, Z = oz + z * step,column=densityColumn(X,Z);
+    for (let y = 0; y < ny; y++) field[at(x, y, z)] = density(X, oy + y * step, Z, column.floor,column.gradientBound,column);
   }
-  const vertices = [], indices = [], colors = [], normals = [], cells = new Int32Array(field.length).fill(-1);
+  const vertices = [], indices = [], colors = [], normals = [], climates = [], cells = new Int32Array(field.length).fill(-1);
+  const climateCaves=CAVES.filter(c=>c.habitat!=='reef');
+  const cathedral=CAVES.find(c=>c.id==='cathedral');
   const corners = [[0,0,0],[1,0,0],[0,1,0],[1,1,0],[0,0,1],[1,0,1],[0,1,1],[1,1,1]];
   const edges = [[0,1],[2,3],[4,5],[6,7],[0,2],[1,3],[4,6],[5,7],[0,4],[1,5],[2,6],[3,7]];
   const sand = new THREE.Color('#a5ae88'), rock = new THREE.Color('#6e837c'), grass = new THREE.Color('#65855e'), limestone = new THREE.Color('#d7c9a7');
   const ds = new Float32Array(8), slice = nx * ny;
+  const reverses=(a,b,c,d)=>Math.min(a,b,c,d)<-.2&&Math.max(a,b,c,d)>.2;
   const offsets = [0, 1, nx, nx + 1, slice, slice + 1, slice + nx, slice + nx + 1];
   for (let z = 0; z < nz - 1; z++) for (let y = 0; y < ny - 1; y++) for (let x = 0; x < nx - 1; x++) {
     const index = at(x, y, z);
@@ -29,15 +32,39 @@ export function buildTerrain() {
     }
     const X = ox + (x + sx / n) * step, Y = oy + (y + sy / n) * step, Z = oz + (z + sz / n) * step;
     cells[at(x, y, z)] = vertices.length / 3; vertices.push(X, Y, Z);
-    const e = .45;
-    const ax = density(X - e, Y, Z) - density(X + e, Y, Z);
-    const ay = density(X, Y - e, Z) - density(X, Y + e, Z);
-    const az = density(X, Y, Z - e) - density(X, Y, Z + e);
-    const length = Math.hypot(ax, ay, az) || 1;
+    // Differentiate the extracted trilinear cell, not six new weathered world queries.
+    const u=sx/n,v=sy/n,w=sz/n;
+    let ax=-lerp(lerp(ds[1]-ds[0],ds[3]-ds[2],v),lerp(ds[5]-ds[4],ds[7]-ds[6],v),w);
+    let ay=-lerp(lerp(ds[2]-ds[0],ds[3]-ds[1],u),lerp(ds[6]-ds[4],ds[7]-ds[5],u),w);
+    let az=-lerp(lerp(ds[4]-ds[0],ds[5]-ds[1],u),lerp(ds[6]-ds[2],ds[7]-ds[3],u),v);
+    let length=Math.hypot(ax,ay,az);
+    let sharpCave=false;
+    if(reverses(ds[1]-ds[0],ds[3]-ds[2],ds[5]-ds[4],ds[7]-ds[6])||
+       reverses(ds[2]-ds[0],ds[3]-ds[1],ds[6]-ds[4],ds[7]-ds[5])||
+       reverses(ds[4]-ds[0],ds[5]-ds[1],ds[6]-ds[2],ds[7]-ds[3])){
+      for(const cave of CAVES)if(X>cave.bounds[0]&&X<cave.bounds[1]&&Z>cave.bounds[2]&&Z<cave.bounds[3]){sharpCave=true;break;}
+    }
+    if(length<1e-7||sharpCave){
+      const e=.45;
+      ax=density(X-e,Y,Z)-density(X+e,Y,Z);
+      ay=density(X,Y-e,Z)-density(X,Y+e,Z);
+      az=density(X,Y,Z-e)-density(X,Y,Z+e);
+      length=Math.hypot(ax,ay,az)||1;
+    }
     normals.push(ax / length, ay / length, az / length);
     const c = sand.clone().lerp(rock, smooth(-10, -48, Y) * .6).lerp(grass, smooth(-1, 5, Y));
     if (nearEye(X, Z)) c.lerp(limestone, smooth(36, 29, eyeProfile(X, Z).radius) * .94);
+    const outcrop=1-smooth(.8,1.15,Math.hypot((X-cathedral.center[0])/(cathedral.radius[0]+12),(Z-cathedral.center[2])/(cathedral.radius[2]+12)));
+    c.lerp(limestone,outcrop*smooth(-3,2,Y)*.94);
+    let cold=0,hot=0,chemical=0;
+    for(const cave of climateCaves){
+      const weight=cave.system?(caveContains(cave,X,Y,Z,6)?1:0):1-smooth(1,1.35,Math.hypot(...cave.center.map((v,i)=>([X,Y,Z][i]-v)/(cave.radius[i]+5))));
+      if(cave.habitat==='ice')cold=Math.max(cold,weight);
+      else if(cave.habitat==='thermal')hot=Math.max(hot,weight);
+      else if(cave.habitat==='chemical')chemical=Math.max(chemical,weight);
+    }
     c.multiplyScalar(.82 + noise(X * .15, Z * .15) * .28); colors.push(c.r, c.g, c.b);
+    climates.push(cold,hot,chemical);
   }
   function quad(a, b, c, d, flip) {
     if ([a,b,c,d].some(i => i < 0)) return;
@@ -53,6 +80,7 @@ export function buildTerrain() {
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geometry.setAttribute('caveClimate', new THREE.Float32BufferAttribute(climates, 3));
   geometry.setIndex(indices);
   const terrain = new THREE.Group(), buckets = new Map();
   terrain.geometry = geometry;
@@ -66,7 +94,7 @@ export function buildTerrain() {
   const boundPoint = new THREE.Vector3();
   for (const list of buckets.values()) {
     const chunk = new THREE.BufferGeometry(), bounds = new THREE.Box3();
-    for (const name of ['position','normal','color']) chunk.setAttribute(name, geometry.attributes[name]);
+    for (const name of ['position','normal','color','caveClimate']) chunk.setAttribute(name, geometry.attributes[name]);
     chunk.setIndex(list);
     for (const i of list) bounds.expandByPoint(boundPoint.set(vertices[i*3],vertices[i*3+1],vertices[i*3+2]));
     chunk.boundingBox = bounds; chunk.boundingSphere = bounds.getBoundingSphere(new THREE.Sphere());

@@ -4,6 +4,7 @@ globalThis.window={};
 Object.defineProperty(globalThis,'localStorage',{value:{getItem:()=>JSON.stringify({owned:[],collected:[],profile:{rebirths:cycle}})},configurable:true});
 const w=await import('../src/world-data.js');
 const e=await import('../src/expedition.js');
+const wildlife=await import('../src/cave-wildlife.js');
 const flags=w.PUZZLE_GATES.map(g=>g.unlock),owned=w.SHOP_EQUIPMENT.map(e=>e.id);
 function swim(a,b,unlocks=flags){
   const end=w.swimStep(a,b.map((v,i)=>v-a[i]),owned,unlocks);
@@ -18,6 +19,21 @@ for(const maze of w.MAZES){
   for(const [v,parent]of parents)if(parent!==null)swim(maze.point(v),maze.point(parent));
 }
 for(const c of w.CAVES)swim(c.entrance,c.exit);
+const residents=wildlife.createCaveEncounters().members;
+for(const c of w.CAVES.filter(c=>c.system)){
+  if(c.region!=='kelp')swim(w.REGIONS.find(r=>r.id===c.region).target,c.entrance);
+  const roster=residents.filter(b=>b.cave===c.id),terminal=roster.filter(b=>b.role==='terminal'),small=roster.filter(b=>b.role==='juvenile');
+  assert.equal(terminal.length,1,`cycle ${cycle}: one terminal resident must fit ${c.id}`);
+  assert.deepEqual(small.map(b=>b.species),['moray','crab','octopus'],`cycle ${cycle}: nursery and early passage residents must fit ${c.id}`);
+  assert.ok(small.every(b=>b.scale<terminal[0].scale/4));
+  for(let i=1;i<c.system.route.length;i++){
+    const a=c.system.route[i-1],b=c.system.route[i];swim(a,b);swim(b,a);
+    const midpoint=a.map((v,j)=>(v+b[j])/2);
+    assert.equal(w.caveAt(...midpoint)?.id,c.id);
+    assert.equal(w.regionAt(...midpoint).id,c.region);
+  }
+  for(const room of c.system.rooms)assert.ok(w.density(room.center[0],room.center[1]+room.radius[1]+2,room.center[2])>0,`cycle ${cycle}: ${room.id} roof must stay sealed`);
+}
 for(let i=1;i<w.TUNNEL_NODES.length;i++)swim(w.TUNNEL_NODES[i-1].slice(0,3),w.TUNNEL_NODES[i].slice(0,3));
 swim(w.MAZE.point(62),w.TUNNEL_NODES[0].slice(0,3));
 swim(w.MAZE.point(0),e.HOTSPOTS[0].position,[]);
