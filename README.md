@@ -558,3 +558,10 @@ is a prototype movement rule, not a production anti-cheat system.
 gear rules and collectible generation from the Three.js renderer. These are the
 starting point for a future Luau / Roblox Terrain port; Three.js shaders and
 glTF character rigs require platform-specific replacements or import work.
+
+The [Roblox port roadmap](docs/roblox-port-plan.md) defines versioned browser-to-
+Roblox promotion, native terrain/rendering adapters, server-owned research and
+persistence, congregation-triggered multiplayer zones, cooperative large-animal
+retrieval, isolated endings and phased parity/performance acceptance. The local
+browser remains the experimentation platform; the Roblox roadmap is a plan,
+not an already implemented multiplayer service.
