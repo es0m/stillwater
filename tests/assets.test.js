@@ -184,13 +184,18 @@ test('refined terrain has no interior open edges and normals face navigable spac
     const i = Math.floor(key / positions.count);
     assert.ok(Math.abs(positions.getX(i)) > 240 || Math.abs(positions.getZ(i)) > 240 || positions.getY(i) > 95);
   }
-  let tested = 0;
-  for (let i = 0; i < positions.count; i += 47) {
+  let tested = 0, seamTested = 0;
+  for (let i = 0; i < positions.count; i++) {
+    // Keep the Cathedral's weathering-boundary cell covered independently of remote cave vertices.
+    const cathedralSeam=positions.getX(i)>=-90&&positions.getX(i)<-88&&positions.getY(i)>=-16&&positions.getY(i)<-14&&positions.getZ(i)>=30&&positions.getZ(i)<32;
+    if(i%47!==0&&!cathedralSeam)continue;
     const p = new THREE.Vector3().fromBufferAttribute(positions, i), n = new THREE.Vector3().fromBufferAttribute(normals, i);
     if (p.y > 0 || p.y < -67 || Math.abs(p.x) > 150 || Math.abs(p.z) > 150 || n.lengthSq() < .9) continue;
     const air = p.clone().addScaledVector(n, .5), solid = p.clone().addScaledVector(n, -.5);
     assert.ok(density(...air.toArray()) < density(...solid.toArray()), `inward normal at ${p.toArray()}`);
     tested++;
+    if(cathedralSeam)seamTested++;
   }
   assert.ok(tested > 50);
+  assert.ok(seamTested>0,'the weathering-boundary regression cell stays explicitly covered');
 });

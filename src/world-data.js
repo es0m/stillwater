@@ -2,6 +2,7 @@ import { relicIdentity } from './relic-data.js';
 import { WORLD_SEED, CYCLE } from './cycle.js';
 import { attachHabitatSystem } from './habitat-systems.js';
 import { weatherRockDensity } from './rock-weathering.js';
+import { mountainColumn, mountainDensity, mountainCaveAt } from './mountain-caves.js';
 export const SEED = WORLD_SEED;
 export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 export const lerp = (a, b, t) => a + (b - a) * t;
@@ -204,7 +205,7 @@ export function caveContains(c,x,y,z,padding=2){
   return Math.hypot((x-c.center[0])/(c.radius[0]+padding),(y-c.center[1])/(c.radius[1]+padding),(z-c.center[2])/(c.radius[2]+padding))<1.1;
 }
 export function caveAt(x,y,z){
-  return CAVES.find(c=>caveContains(c,x,y,z));
+  return CAVES.find(c=>caveContains(c,x,y,z))||mountainCaveAt(x,y,z);
 }
 export const TUNNEL_NODES = [
   [-179,-82,-314.5,14],[-158,-84,-325,14],[-137,-87,-339,14],[-116,-90,-352,14],
@@ -290,6 +291,7 @@ function cathedralOutcrop(x,y,z,c,body) {
 // Positive is solid. This same field drives both mesh extraction and swimming collision.
 function unweatheredDensity(x, y, z, floor = floorHeight(x, z), column=null) {
   if(column?.plain)return floor-y;
+  if(column?.basePlain)return mountainDensity(x,y,z,floor-y,column.mountains);
   let d = floor - y, cavity = -Infinity;
   const caves=column?.caves||CAVES;
   for (let ci=0;ci<caves.length;ci++) {
@@ -342,7 +344,7 @@ function unweatheredDensity(x, y, z, floor = floorHeight(x, z), column=null) {
       d = Math.max(d, Math.min(w/2 - Math.abs(x-cx), h/2 - Math.abs(z-cz), 42-Math.abs(y-maze.center[1])));
     }
   }
-  return d;
+  return mountainDensity(x,y,z,d,column?.mountains);
 }
 export function rockGradientBound(x,z){
   const h=.75;
@@ -360,7 +362,9 @@ export function densityColumn(x,z){
   const eye=nearEye(x,z,12)||(x>AZURE_EYE.center[0]-12&&x<AZURE_EYE.arch[1][0]+20&&Math.abs(z-AZURE_EYE.center[2])<20);
   const tunnels=x>TUNNEL_BOUNDS[0][0]-12&&x<TUNNEL_BOUNDS[0][1]+12&&z>TUNNEL_BOUNDS[2][0]-12&&z<TUNNEL_BOUNDS[2][1]+12;
   const sluice=x>-317&&x<-235&&Math.abs(z-SLUICE_CHAMBER.center[2])<30;
-  const column={floor,gradient,gradientBound,caves,plain:!caves.length&&!eye&&!tunnels&&!sluice};
+  const mountains=mountainColumn(x,z,12);
+  const basePlain=!caves.length&&!eye&&!tunnels&&!sluice;
+  const column={floor,gradient,gradientBound,caves,mountains,basePlain,plain:basePlain&&!mountains.length};
   let heights=null;
   function height(a,c){
     if(a===x){
@@ -466,7 +470,12 @@ export function solidDensity(x,y,z){
   }
   return d;
 }
-export function walkingFloor(x,z){
+export function walkingFloor(x,z,startY){
+  // The current eye height distinguishes a sealed gallery from the mountain surface above it.
+  if(startY!==undefined&&mountainCaveAt(x,startY,z)){
+    const floor=supportBelow(x,z,startY);
+    if(floor!==null)return floor;
+  }
   let y=floorHeight(x,z);
   for(const b of SUPPORT_BOXES)if(Math.abs(x-b.position[0])<=b.size[0]/2&&Math.abs(z-b.position[2])<=b.size[2]/2)y=Math.max(y,b.position[1]+b.size[1]/2);
   return y;
@@ -557,6 +566,8 @@ export function equipmentReady(gear, owned) {
   return required.every(id => owned.includes(id));
 }
 export function regionAt(x, y, z) {
+  const mountain=mountainCaveAt(x,y,z);
+  if(mountain)return mountain.regionInfo;
   if (y > -2) return REGIONS[0];
   if(Math.hypot(...SLUICE_CHAMBER.center.map((v,i)=>([x,y,z][i]-v)/(SLUICE_CHAMBER.radius[i]+2)))<1.12)return REGIONS.find(r=>r.id==='maze');
   for (const c of CAVES) if (caveContains(c,x,y,z)) return REGIONS.find(r => r.id === (c.region||c.id));
@@ -568,6 +579,7 @@ export function regionAt(x, y, z) {
   return REGIONS[0];
 }
 export function canEnter(region, owned) {
+  if(region.requiredSuit&&!owned.includes(region.requiredSuit)&&!owned.includes('suit')&&!(region.requiredSuit==='survey-suit'&&owned.includes('deep-suit')))return false;
   if (!region.gear) return true;
   const index = EQUIPMENT.findIndex(e => e.id === region.gear);
   return EQUIPMENT.slice(0, index + 1).every(e => owned.includes(e.id));

@@ -67,6 +67,7 @@ export function createCaveEncounters({caves=CAVES.filter(c=>c.cliff),field=solid
       dt=Math.min(.1,dt);hurtGrace=Math.max(0,hurtGrace-dt);
       let damage=0,nearest=Infinity;
       for(const body of members){
+        if(body.captureState&&body.captureState!=='active'){body.phase=body.captureState;body.windup=0;body.pulse=0;continue;}
         const species=CAVE_SPECIES[body.species],danger=encounterDanger(body),p=body.position;
         const distance=Math.hypot(...p.map((v,i)=>v-player[i]));
         body.cooldown=Math.max(0,body.cooldown-dt);body.pulse=Math.max(0,body.pulse-dt*.65);
@@ -217,11 +218,11 @@ export function createCaveWildlife(scene,materials){
     light.name=`${c.id}-terminal-light`;light.userData={cave:c.id,role:'terminal',source:c.habitat};
     light.position.set(...spec.position);scene.add(light);return light;
   });
-  return {members:encounters.members,lights,update:encounters.update,get warning(){return encounters.warning;},
+  return {members:encounters.members,models,lights,update:encounters.update,get warning(){return encounters.warning;},
     animate(time,camera){
       encounters.members.forEach((body,i)=>{
-        const model=models[i];model.root.visible=camera.position.distanceToSquared(new THREE.Vector3(...body.position))<85**2;
-        if(model.root.visible)model.animate(time,body);
+        const model=models[i];model.root.visible=!['carried','respawning'].includes(body.captureState)&&camera.position.distanceToSquared(new THREE.Vector3(...body.position))<85**2;
+        if(model.root.visible){model.animate(time,body);model.root.rotation.z=body.captureState==='stunned'?.22:0;}
       });
       lights.forEach(light=>{light.visible=camera.position.distanceToSquared(light.position)<75**2;});
     },

@@ -58,6 +58,7 @@ export function createWildlifeSchool({ seed = 8147, field = solidDensity } = {})
   function tick() {
     clock+=STEP;
     for(const body of members) {
+      if(body.captureState&&body.captureState!=='active')continue;
       if(!body.active) {
         if(clock>=body.retryAt) {recover(body,4);body.retryAt=clock+1;}
         continue;
@@ -93,6 +94,7 @@ export function createWildlifeSchool({ seed = 8147, field = solidDensity } = {})
       body.nz=body.vz+(dz*scale-body.vz)*blend;
     }
     for(const body of members) {
+      if(body.captureState&&body.captureState!=='active')continue;
       if(!body.active) continue;
       const p=body.position;
       let dx=body.nx*STEP,dy=body.ny*STEP,dz=body.nz*STEP,accepted=false;

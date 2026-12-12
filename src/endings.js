@@ -43,7 +43,7 @@ export function profileFrom(data){
   const rebirths=Number.isSafeInteger(p.rebirths)&&p.rebirths>=0&&p.rebirths<1000000?p.rebirths:0;
   const strings=v=>[...new Set((Array.isArray(v)?v:[]).filter(s=>typeof s==='string'&&/^[a-z0-9-]{1,60}$/.test(s)))];
   const pending=p.pending&&p.pending.cycle===rebirths&&ENDINGS.some(e=>e.id===p.pending.ending)?{cycle:rebirths,ending:p.pending.ending}:null;
-  return {rebirths,endings:strings(p.endings),evidence:strings(p.evidence),relics:strings(p.relics),recordings:[...new Set((Array.isArray(p.recordings)?p.recordings:[]).filter(n=>Number.isSafeInteger(n)&&n>=0))],
+  return {rebirths,endings:strings(p.endings),evidence:strings(p.evidence),relics:strings(p.relics),catalogue:strings(p.catalogue),recordings:[...new Set((Array.isArray(p.recordings)?p.recordings:[]).filter(n=>Number.isSafeInteger(n)&&n>=0))],
     lastEnding:ENDINGS.some(e=>e.id===p.lastEnding)?p.lastEnding:null,difficulty:p.difficulty==='challenging'?'challenging':'standard',pending,returning:p.returning===true};
 }
 export function canEnd(state,position){

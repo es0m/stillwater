@@ -12,6 +12,8 @@ import { createRelicModel } from './treasure-models.js';
 import { createFinaleScene } from './finale-scene.js';
 import { createWildlifeSchool, FISH_HABITATS } from './wildlife-motion.js';
 import { createCaveWildlife } from './cave-wildlife.js';
+import { mountainCaveAt } from './mountain-caves.js';
+import { createMountainCaveDetails } from './mountain-cave-details.js';
 
 export function createScene(canvas, relicData) {
   const options = { canvas, antialias: true, powerPreference: 'high-performance' };
@@ -64,6 +66,7 @@ export function createScene(canvas, relicData) {
   if (details.lowQuality) renderer.setPixelRatio(1);
   createSetpieces(scene, materials);
   const features = createWorldProps(scene, materials);
+  const mountainDetails=createMountainCaveDetails(scene,materials);
   const wildlife=createCaveWildlife(scene,materials);
   const finaleScene=createFinaleScene(materials);
   // Buoys and the guide line establish a continuous route from shore into deep water.
@@ -93,6 +96,7 @@ export function createScene(canvas, relicData) {
   }
   const relics = new Map();
   for(const relic of relicData){
+    if(mountainDetails.models.has(relic.id))continue;
     const lod=new THREE.LOD();lod.addLevel(createRelicModel(relic,materials),0);lod.addLevel(createRelicModel(relic,materials,true),35);
     lod.position.set(...relic.position);lod.rotation.y=Number(relic.id.split('-').at(-1))*2.399;scene.add(lod);relics.set(relic.id,lod);
   }
@@ -123,7 +127,7 @@ export function createScene(canvas, relicData) {
       modelStatus.loaded.push('explorer');
     }).catch(()=>modelStatus.failed.push('explorer')),
     loader.loadAsync('/models/lantern.glb').then(gltf=>{
-      fit(gltf.scene,1.5);for(const [x,y,z] of [[3,3,125],[-3,3,149],[9,9,175],[-92,-28,-7]]){const m=gltf.scene.clone(true);m.position.set(x,y,z);scene.add(m);const light=new THREE.PointLight('#ffd18c',8,14,1.4);light.position.set(x,y+1,z);scene.add(light);}modelStatus.loaded.push('lantern');
+      fit(gltf.scene,1.5);for(const [x,y,z] of [[3,3,125],[-3,3,149],[9,9,175]]){const m=gltf.scene.clone(true);m.position.set(x,y,z);scene.add(m);const light=new THREE.PointLight('#ffd18c',8,14,1.4);light.position.set(x,y+1,z);scene.add(light);}modelStatus.loaded.push('lantern');
     }).catch(()=>modelStatus.failed.push('lantern')),
     materials.ready,
   ]);
@@ -132,12 +136,12 @@ export function createScene(canvas, relicData) {
     timeUniform.value=time;
     if(env.finale){finaleScene.render(renderer,env.finale.id,env.finale.progress,env.finale.reduced,env.state.profile?.rebirths||0);return;}
     const daylight=clamp(Math.sin((env.hour-6)/12*Math.PI)*1.3,0,1);
-    const underwater=camera.position.y<-.3;
+    const underwater=camera.position.y<-.3,indoor=mountainCaveAt(...camera.position.toArray());
     const wake=env.diver&&underwater&&dt>0?Math.min(1,camera.position.distanceTo(previousDiver)/(dt*6)):0;
     wakeStrength=THREE.MathUtils.lerp(wakeStrength,wake,1-Math.exp(-dt*5));
     materials.kelpDiver.value.set(camera.position.x,camera.position.y,camera.position.z,wakeStrength);
     previousDiver.copy(camera.position);
-    const light=underwater?lightAt(...camera.position.toArray(),daylight):.3+daylight*.7;
+    const light=underwater||indoor?lightAt(...camera.position.toArray(),daylight):.3+daylight*.7;
     sun.intensity=3*light;ambient.intensity=.12+light*1.8;
     sun.position.set(Math.cos(env.hour/24*Math.PI*2)*150,Math.max(15,daylight*170),-90);
     water.uniforms.uSun.value=daylight;
@@ -150,17 +154,19 @@ export function createScene(canvas, relicData) {
       scene.fog.density=(habitat?.murk||env.region.murk)+env.murk*.055;
       particles.visible=true;particles.position.set(camera.position.x, camera.position.y+Math.sin(time*.06)*2,camera.position.z);
       particles.material.opacity=.15+env.murk*.5;
+    }else if(indoor){
+      scene.background.set('#131a1c');scene.fog.color.copy(scene.background);scene.fog.density=.008;particles.visible=false;
     }else{
       scene.background.copy(skyNight).lerp(skyDay,daylight);scene.fog.color.copy(scene.background);scene.fog.density=.0017;
       particles.visible=false;
     }
     lamp.position.copy(camera.position);const direction=new THREE.Vector3();camera.getWorldDirection(direction);lamp.target.position.copy(camera.position).add(direction);
-    lamp.intensity=env.lamp && underwater?55:0;
+    lamp.intensity=env.lamp && (underwater||indoor)?55:0;
     rayMaterial.uniforms.uStrength.value=underwater?.12*daylight:.035*daylight;
     renderer.toneMappingExposure=underwater?1.5:1.15;
     for(const m of relics.values()){m.visible=camera.position.distanceToSquared(m.position)<85**2;m.update(camera);}
     fishMotion.update(dt);
-    for(const f of fish){f.object.position.copy(f.motion.position);f.object.rotation.y=f.motion.yaw;f.object.visible=f.motion.active;}
+    for(const f of fish){f.object.position.copy(f.motion.position);f.object.rotation.y=f.motion.yaw;f.object.rotation.z=f.motion.captureState==='stunned'?.3:0;f.object.visible=f.motion.active&&!['carried','respawning'].includes(f.motion.captureState);}
     for(const mixer of mixers)mixer.update(dt);
     const terrainRange=Math.sqrt(-Math.log(.003))/scene.fog.density;
     for(const chunk of terrain.children){
@@ -169,14 +175,21 @@ export function createScene(canvas, relicData) {
     }
     details.update(camera);
     features.update(time,camera,env.state,details.lowQuality,dt);
+    mountainDetails.update(time,camera,env.state);
     wildlife.animate(time,camera);
     water.render(scene);
   }
   function resize(){camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);}
   window.addEventListener('resize',resize);
-  return {renderer,scene,camera,update,relics,assetsReady,modelStatus,textureStatus:materials.textureStatus,terrain,details,features,wildlife,
+  return {renderer,scene,camera,materials,update,relics,assetsReady,modelStatus,textureStatus:materials.textureStatus,terrain,details,features,wildlife,mountainDetails,
+    connectResearch(research){
+      wildlife.members.forEach((body,i)=>research.add({id:body.id,type:`${body.habitat}-${body.species}-${body.role==='terminal'?'guardian':'juvenile'}`,position:()=>body.position,hitRadius:body.role==='terminal'?2.4:.6,model:wildlife.models[i].root,
+        setState(phase){body.captureState=phase;if(phase==='active')body.position=[...body.home];}}));
+      research.add({id:'keeper-sturgeon',type:'sturgeon',position:()=>features.sturgeon.position.toArray(),hitRadius:2.5,model:features.sturgeon,setState(phase){features.keeper.captureState=phase;}});
+      return assetsReady.then(()=>fish.forEach((f,i)=>research.add({id:`school-fish-${i}`,type:i===22?'hollow-fish':'barramundi',position:()=>[f.motion.position.x,f.motion.position.y,f.motion.position.z],hitRadius:i===22?2:.65,model:f.object,setState(phase){f.motion.captureState=phase;}})));
+    },
     get lowQuality(){return details.lowQuality;},
     setQuality(low){details.setQuality(low);renderer.setPixelRatio(low?1:Math.min(devicePixelRatio,1.7));renderer.setSize(innerWidth,innerHeight);},
-    removeRelic(id){const m=relics.get(id);if(m){scene.remove(m);relics.delete(id);}}
+    removeRelic(id){const m=relics.get(id)||mountainDetails.models.get(id);if(m){m.removeFromParent();relics.delete(id);}}
   };
 }

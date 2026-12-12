@@ -458,7 +458,7 @@ export function createWorldProps(scene, m) {
   }
   for(const [material,geometries] of fishBatches)fishHigh.add(new THREE.Mesh(mergeGeometries(geometries),material));
   return {
-    parts, sturgeon,
+    parts, sturgeon, keeper,
     get streaming(){return {visibleAreas:areas.filter(a=>a.root.visible).length,lowAreas:areas.filter(a=>a.root.visible&&a.root.getCurrentLevel()>0).length};},
     update(time,camera,state,lowQuality,dt=0){
       const submerged=camera.position.y<-.3,range=lowQuality?105:155;
@@ -493,7 +493,7 @@ export function createWorldProps(scene, m) {
       for(const h of HOTSPOTS)mechanisms.get(h.id).ring.rotation.z=state.unlocks.includes(h.unlock)?time*.25:0;
       sturgeonMotion.update(dt);sturgeon.position.copy(keeper.position);
       sturgeon.rotation.y=keeper.yaw+Math.PI/2;tail.rotation.y=Math.sin(time*1.8)*.19;
-      sturgeon.visible=keeper.active&&camera.position.distanceToSquared(sturgeon.position)<145**2;sturgeon.update(camera);
+      sturgeon.visible=keeper.active&&!['carried','respawning'].includes(keeper.captureState)&&camera.position.distanceToSquared(sturgeon.position)<145**2;sturgeon.update(camera);
       smoke.visible=submerged&&camera.position.distanceToSquared(vents.root.position)<120**2;
       if(smoke.visible){
         for(let i=0;i<smokeCount;i++){

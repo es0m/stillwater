@@ -7,6 +7,7 @@ import { CHESTS, HOTSPOTS, DISCOVERIES, makeMechanismParts } from '../src/expedi
 import { ENDINGS,profileFrom } from '../src/endings.js';
 import { MECHANISMS } from '../src/relic-data.js';
 import { chartProjection } from '../src/navigation.js';
+import { PREHISTORIC_RELICS } from '../src/mountain-caves.js';
 
 const server=await createServer({server:{host:'127.0.0.1',port:0}});
 await server.listen();
@@ -332,7 +333,7 @@ try{
   console.log('PASS: map shows diver X/Z, the Underlake maze entrance and correctly scaled signed cursor coordinates');
   await page.click('#close-panel');await page.evaluate(()=>window.stillwater.test.resume());
   await page.keyboard.press('KeyJ');await page.locator('.journal-entry').first().waitFor();
-  assert.ok((await page.locator('#panel-content').textContent()).includes(`1 / ${makeRelics().length}`));
+  assert.ok((await page.locator('#panel-content').textContent()).includes(`1 / ${makeRelics().length+PREHISTORIC_RELICS.length}`));
   await page.click('#close-panel');await page.evaluate(()=>window.stillwater.test.resume());
   await page.keyboard.press('Escape');
   await page.click('#settings-button');

@@ -138,8 +138,10 @@ Oxygen tanks are a separate progression: the starter 8 L bottle upgrades to a
 expedition rig (16)**. The largest owned rig equips automatically and persists.
 The HUD shows capacity and estimated reserve at the current depth, without
 boosting. Pressure and boosting consume gas faster; the rebreather independently
-halves usage. Upgrading underwater preserves remaining gas, not its percentage;
-surface to refill. Distinct cylinder rigs are displayed beside the field station.
+halves usage. Upgrading underwater preserves remaining gas, not its percentage.
+Before the first rebirth, surfacing refills freely. After rebirth, return to the
+station, or explicitly enable paid open-surface auto-refill in Research.
+Distinct cylinder rigs are displayed beside the field station.
 
 The optional **magnetic fragment sensor (6 credits, requires fins)** equips
 automatically. Underwater it points toward the nearest uncollected mechanism
@@ -149,7 +151,8 @@ rock, so the arrow is a bearing, not a safe route: caves, depth ratings and
 locked mechanisms still apply. The compass needle independently points north;
 its numeric heading uses north/east/south/west = 000/090/180/270.
 
-The larger lake now has **13 regions, 132 relics, 80 mechanism fragments and 11 chests**.
+The larger lake now has **13 lake regions, two archaeological mountain systems,
+136 relics, 80 mechanism fragments and 11 chests**.
 Its asymmetric, domain-warped shoreline spans western basins and an eastern
 rift, with broad sloping channels into each remote region. The Greek sanctuary
 is around 80 m deep, the hot rift reaches 124 m, and the northern cave system
@@ -189,6 +192,9 @@ WASD / arrows move, mouse looks, Space / Q ascends, C / Control descends,
 Shift boosts, F toggles the purchased lamp, R returns to camp. B opens equipment,
 M the map, J the journal, **I your objects**, **N missions and story**,
 P the environment settings, Escape releases the mouse.
+**T / left click** uses the selected non-lethal research tool; **1 / 2 / 3**
+select net / padded trident / tether harpoon. **E** collects stunned specimens.
+**G** opens Research, delivery and charging; **V** toggles the underwater scooter.
 Header navigation remains clickable while paused. Drag-to-look works when
 pointer lock is unavailable. Coarse-pointer devices get on-screen swim buttons.
 
@@ -465,12 +471,60 @@ crop regions and packed channels. The processing script uses the existing
 Playwright dependency and installed Chrome/Edge (or `CHROME_PATH`), with no
 additional image-processing packages. See the asset notices for provenance.
 
+## Live specimen research and optional challenges
+
+Buy a net (4 credits), padded trident (8) or reusable tether harpoon (14).
+They differ in reach, aim spread, stun strength and recovery time. All animals
+are collected alive: ordinary fish, the Hollow sentinel, sturgeon and the
+juvenile/guardian cave wildlife. Partial stun wears off; stunned animals
+recover if left behind. Carry three small specimens or one large specimen.
+Large animals require the purchased scooter with charge remaining; narrow
+rock passages also constrain towing. Group towing is reserved for multiplayer.
+
+Return physically to the **specimen retrieval station at X 3, Z 137** and
+submit in Research for credits and permanent specimen discoveries. Collecting
+alone pays nothing. Rescue, return-to-dock and reload forfeit unsubmitted cargo.
+Captured animals respawn after 45 / 60 / 150 / 240 seconds by size/type;
+carried specimens never duplicate themselves while awaiting delivery.
+
+Fast flippers (16 credits) swim at 13 m/s versus standard fins' 10 m/s.
+The scooter (35) travels at 16 m/s, or 6 m/s towing; a full charge lasts about
+500 powered seconds or 280 towing seconds. Lamp batteries support
+180 / 360 / 720 active seconds; the larger cells cost 6 / 12 credits.
+Upgrades preserve remaining energy rather than granting a free recharge.
+The station charges proportionally for missing energy: up to 6 credits for
+the scooter, or 2 / 4 / 8 for a lamp. Menus pause resource consumption.
+After rebirth, paid surface oxygen costs 1 credit per missing 25%, rounded up,
+and must be explicitly enabled. Dry cave air does not refill the tank.
+
+The **unique collection checklist** counts relics, 80 distinct mechanism
+parts, expedition objects, specimen species and three challenge trophies.
+It survives rebirth alongside one badge for each genuinely completed ending.
+Equipment purchases, duplicate finds and ending previews do not inflate it.
+
+Opt into three physical, single-player minigames at the **Z1-Z3** map buoys:
+Kelp Relay's ordered swim rings, Cathedral Resonance's blue/green/amber/violet
+sequence, and Labyrinth Survey's real maze round trip. Each has a countdown,
+time limit, credits, a permanent trophy and a persisted reward cooldown.
+Leaving, timing out or playing the wrong resonator ends the attempt without
+a reward. No browser multiplayer quorum or backend is simulated.
+
+**M1: The Ochre Mountain** (X -300, Z 45; 35 m suit) and **M2: The Antler
+Archive** (X 306, Z -105; 85 m suit) enter below the lake and extend roughly
+304 / 366 m through branching flooded passages. Climb naturally into sealed,
+dry galleries with original animal/hand/spiral paintings and four prehistoric
+finds worth research credits. Bring charged batteries: lamps work and drain in
+the dry interiors too. These are continuous spaces, not teleported interiors.
+The unexplained floating lantern in the sunlit Cathedral has been removed.
+
 ## Validate
 
 ```powershell
 npm test
 npm run build
 npm run test:browser
+npm run test:research
+npm run test:endings
 ```
 
 The browser test starts its own temporary Vite server and uses installed Chrome
@@ -494,8 +548,9 @@ solutions, the metaball network and the Azure Eye arch.
 ## Scope / Roblox later
 
 This deliverable is the requested **browser prototype first**, not a published
-Roblox place. It is single-player, has no combat or multiplayer backend, and uses
-stylized lighting rather than physically simulated volumetric scattering.
+Roblox place. It is single-player, uses non-lethal stun-and-research encounters
+rather than killing, has no multiplayer backend, and uses stylized lighting
+rather than physically simulated volumetric scattering.
 All regions and collectibles are persistent within one scene. Equipment gating
 is a prototype movement rule, not a production anti-cheat system.
 

@@ -5,6 +5,9 @@ Object.defineProperty(globalThis,'localStorage',{value:{getItem:()=>JSON.stringi
 const w=await import('../src/world-data.js');
 const e=await import('../src/expedition.js');
 const wildlife=await import('../src/cave-wildlife.js');
+const {CHALLENGE_ZONES}=await import('../src/challenges.js');
+for(const zone of CHALLENGE_ZONES)for(const p of[zone.anchor,...zone.points])
+  assert.ok(w.solidDensity(...p)<-.5,`cycle ${cycle}: challenge ${zone.id} checkpoint ${p} must remain in open water`);
 const flags=w.PUZZLE_GATES.map(g=>g.unlock),owned=w.SHOP_EQUIPMENT.map(e=>e.id);
 function swim(a,b,unlocks=flags){
   const end=w.swimStep(a,b.map((v,i)=>v-a[i]),owned,unlocks);

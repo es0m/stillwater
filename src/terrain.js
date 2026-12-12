@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { density, densityColumn, noise, smooth, lerp, nearEye, eyeProfile, CAVES, caveContains } from './world-data.js';
+import { MOUNTAIN_CAVES } from './mountain-caves.js';
 
 // Surface nets: one averaged edge-crossing per mixed voxel, joined across shared edges.
 export function buildTerrain() {
@@ -13,6 +14,7 @@ export function buildTerrain() {
   }
   const vertices = [], indices = [], colors = [], normals = [], climates = [], cells = new Int32Array(field.length).fill(-1);
   const climateCaves=CAVES.filter(c=>c.habitat!=='reef');
+  const normalCaves=[...CAVES,...MOUNTAIN_CAVES];
   const cathedral=CAVES.find(c=>c.id==='cathedral');
   const corners = [[0,0,0],[1,0,0],[0,1,0],[1,1,0],[0,0,1],[1,0,1],[0,1,1],[1,1,1]];
   const edges = [[0,1],[2,3],[4,5],[6,7],[0,2],[1,3],[4,6],[5,7],[0,4],[1,5],[2,6],[3,7]];
@@ -42,7 +44,7 @@ export function buildTerrain() {
     if(reverses(ds[1]-ds[0],ds[3]-ds[2],ds[5]-ds[4],ds[7]-ds[6])||
        reverses(ds[2]-ds[0],ds[3]-ds[1],ds[6]-ds[4],ds[7]-ds[5])||
        reverses(ds[4]-ds[0],ds[5]-ds[1],ds[6]-ds[2],ds[7]-ds[3])){
-      for(const cave of CAVES)if(X>cave.bounds[0]&&X<cave.bounds[1]&&Z>cave.bounds[2]&&Z<cave.bounds[3]){sharpCave=true;break;}
+      for(const cave of normalCaves)if(X>cave.bounds[0]&&X<cave.bounds[1]&&Z>cave.bounds[2]&&Z<cave.bounds[3]){sharpCave=true;break;}
     }
     if(length<1e-7||sharpCave){
       const e=.45;
@@ -50,6 +52,12 @@ export function buildTerrain() {
       ay=density(X,Y-e,Z)-density(X,Y+e,Z);
       az=density(X,Y,Z-e)-density(X,Y,Z+e);
       length=Math.hypot(ax,ay,az)||1;
+    }
+    if(Math.abs(Y-(cathedral.center[1]+7))<step&&X>cathedral.bounds[0]&&X<cathedral.bounds[1]&&Z>cathedral.bounds[2]&&Z<cathedral.bounds[3]){
+      // Cells crossing the Cathedral's weathering cutoff can have a reversed monotone gradient.
+      const px=Math.fround(X),py=Math.fround(Y),pz=Math.fround(Z);
+      const dx=Math.fround(ax/length)*.5,dy=Math.fround(ay/length)*.5,dz=Math.fround(az/length)*.5;
+      if(density(px+dx,py+dy,pz+dz)>density(px-dx,py-dy,pz-dz)){ax=-ax;ay=-ay;az=-az;}
     }
     normals.push(ax / length, ay / length, az / length);
     const c = sand.clone().lerp(rock, smooth(-10, -48, Y) * .6).lerp(grass, smooth(-1, 5, Y));
